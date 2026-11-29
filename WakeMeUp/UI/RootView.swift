@@ -43,7 +43,7 @@ struct RootView: View {
         }
         .background {
             Color.clear
-                .alert("sharing.wakeNow", isPresented: noticePresented) {
+                .alert(model.statusNoticeTitle ?? String(localized: "sharing.wakeNow"), isPresented: noticePresented) {
                     Button("alarms.done", role: .cancel) {}
                 } message: {
                     Text(model.statusNotice ?? "")
@@ -148,7 +148,12 @@ struct RootView: View {
     private var noticePresented: Binding<Bool> {
         Binding(
             get: { model.statusNotice != nil },
-            set: { if !$0 { model.statusNotice = nil } }
+            set: {
+                if !$0 {
+                    model.statusNotice = nil
+                    model.statusNoticeTitle = nil
+                }
+            }
         )
     }
 

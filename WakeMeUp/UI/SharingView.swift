@@ -370,30 +370,51 @@ struct SharingView: View {
                         }
                     }
                     if expandedContactID == contact.id {
+                        let block = ContactActionPolicy.block(
+                            contact: contact,
+                            grants: model.grants,
+                            paused: paused,
+                            unreachableGrantIDs: model.unreachableGrantIDs
+                        )
                         HStack(alignment: .top, spacing: 8) {
                             ContactActionTile(
                                 title: "sharing.wakeNow",
                                 systemImage: "sun.max.fill",
-                                disabled: paused || !ContactActionPolicy.canWake(contact)
+                                unavailable: block != nil
                             ) {
-                                guard let id = contact.wakeGrantID else { return }
+                                if let block {
+                                    model.presentContactBlock(block, name: contact.name)
+                                    return
+                                }
+                                guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
                                 Task { await model.sendToPhone(grantID: id, immediately: true) }
                             }
                             ContactActionTile(
                                 title: "sharing.setAlarm",
                                 systemImage: "alarm.fill",
-                                disabled: paused || !ContactActionPolicy.canWake(contact)
+                                unavailable: block != nil
                             ) {
-                                guard let id = contact.wakeGrantID else { return }
+                                if let block {
+                                    model.presentContactBlock(block, name: contact.name)
+                                    return
+                                }
+                                guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
                                 model.editAlarm(forContactGrant: id)
                             }
                             ContactActionTile(
                                 title: "sharing.addToGroup",
                                 systemImage: "person.badge.plus",
-                                disabled: !ContactActionPolicy.canAddToGroup(contact)
+                                unavailable: !ContactActionPolicy.canAddToGroup(contact)
                             ) {
-                                groupingMemberID = contact.memberID
+                                guard let memberID = contact.memberID else { return }
+                                groupingMemberID = memberID
                             }
+                        }
+                        if let block {
+                            Text(ContactActionPolicy.message(block, name: contact.name))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("contact-action-reason")
                         }
                     }
                 }
@@ -498,7 +519,7 @@ private struct ContactActionTile: View {
     @Environment(\.appAccent) private var appAccent
     let title: LocalizedStringKey
     let systemImage: String
-    var disabled: Bool
+    var unavailable: Bool
     let action: () -> Void
 
     var body: some View {
@@ -512,18 +533,25 @@ private struct ContactActionTile: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.75)
             }
-            .foregroundStyle(disabled ? Color.secondary : appAccent)
+            .foregroundStyle(unavailable ? Color.secondary : appAccent)
             .frame(maxWidth: .infinity, minHeight: 80)
             .padding(.horizontal, 6)
             .padding(.vertical, 8)
             .background(
-                (disabled ? Color.secondary.opacity(0.12) : appAccent.opacity(0.16)),
+                (unavailable ? Color.secondary.opacity(0.12) : appAccent.opacity(0.16)),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.borderless)
-        .disabled(disabled)
+    }
+}
+
+private extension ContactWakeRoute {
+    var grantID: UUID {
+        switch self {
+        case let .theirZone(id), let .myZone(id): id
+        }
     }
 }
 

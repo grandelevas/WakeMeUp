@@ -75,6 +75,7 @@ final class AppModel {
     var scheduleFailure: String?
     var presentedError: UserFacingError?
     var statusNotice: String?
+    var statusNoticeTitle: String?
     /// Grants whose shared zone was missing on the last refresh or send.
     var unreachableGrantIDs: Set<UUID> = []
     var shareURL: URL?
@@ -932,6 +933,11 @@ final class AppModel {
         }
     }
 
+    func presentContactBlock(_ block: ContactWakeBlock, name: String) {
+        statusNoticeTitle = String(localized: "sharing.tile.blockedTitle")
+        statusNotice = ContactActionPolicy.message(block, name: name)
+    }
+
     func report(summary: String, detail: String = "") {
         presentedError = UserFacingError(summary: summary, detail: detail)
     }
@@ -1027,11 +1033,12 @@ final class AppModel {
         prepared: Alarm? = nil
     ) async {
         guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
+        let writingAsOwner = grant.owner.id == snapshot.profile.id
+        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return }
         if grant.collaborationPaused == true {
             return
         }
-        if let other = grant.owner.id == snapshot.profile.id ? grant.grantee?.id : grant.owner.id,
-           CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: other, grants: snapshot.permissions.grants) {
+        if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
             return
         }
         var alarm = prepared ?? Alarm(
@@ -1068,7 +1075,7 @@ final class AppModel {
             var uploaded = false
             if let attemptedVoice {
                 do {
-                    try await cloudKit.saveVoice(file: voiceFile, recordName: attemptedVoice, grant: grant, asOwner: false)
+                    try await cloudKit.saveVoice(file: voiceFile, recordName: attemptedVoice, grant: grant, asOwner: writingAsOwner)
                     uploaded = true
                 } catch {
                     voiceDetail = CloudKitErrorText.detail(for: error)
@@ -1088,7 +1095,7 @@ final class AppModel {
         if let videoID = alarm.videoFileID, let videoFile = VideoFiles.url(id: videoID) {
             var uploaded = false
             do {
-                try await cloudKit.saveVideo(file: videoFile, recordName: videoID, grant: grant, asOwner: false)
+                try await cloudKit.saveVideo(file: videoFile, recordName: videoID, grant: grant, asOwner: writingAsOwner)
                 uploaded = true
             } catch {
                 videoDetail = CloudKitErrorText.detail(for: error)
@@ -1104,7 +1111,7 @@ final class AppModel {
             id: UUID(),
             grantID: grant.id,
             senderID: snapshot.profile.id,
-            recipientID: grant.owner.id,
+            recipientID: recipientID,
             action: immediately ? .triggerNow : .upsert,
             createdAt: .now,
             alarm: alarm,
@@ -1114,19 +1121,26 @@ final class AppModel {
         command.voiceRecordName = voiceName
         command.videoRecordName = videoName
         do {
-            _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: grant.owner.id)
-            try await cloudKit.append(command: command, grant: grant, asOwner: false)
+            if writingAsOwner {
+                guard grant.state == .active, grant.grantee?.id == recipientID else {
+                    throw PermissionError.notAllowed
+                }
+            } else {
+                _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: recipientID)
+            }
+            try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
             if let voiceWarning {
                 report(summary: voiceWarning, detail: voiceDetail)
             } else if let videoWarning {
                 report(summary: videoWarning, detail: videoDetail)
             } else if immediately {
+                statusNoticeTitle = String(localized: "sharing.wakeNow")
                 statusNotice = String(localized: "sharing.wakeNow.soon")
             }
             if !immediately {
                 let sent = SentAlarm(
                     alarm: alarm,
-                    recipientID: grant.owner.id,
+                    recipientID: recipientID,
                     recipientName: PersonName.listLabel(
                         for: grant,
                         profileID: snapshot.profile.id,
@@ -1162,10 +1176,14 @@ final class AppModel {
         update { $0.sentAlarms.removeAll { $0.commandID == commandID } }
         guard let cloudKit,
               let grant = snapshot.permissions.grants.first(where: {
-                  $0.state == .active && $0.owner.id == sent.recipientID && $0.grantee?.id == senderID
+                  guard $0.state == .active else { return false }
+                  let theirs = $0.owner.id == sent.recipientID && $0.grantee?.id == senderID
+                  let mine = $0.owner.id == senderID && $0.grantee?.id == sent.recipientID
+                  return theirs || mine
               }) else {
             return
         }
+        let writingAsOwner = grant.owner.id == senderID
         let command = RemoteAlarmCommand(
             id: UUID(),
             grantID: grant.id,
@@ -1178,8 +1196,12 @@ final class AppModel {
             enabled: nil
         )
         do {
-            _ = try snapshot.permissions.authorize(sender: senderID, recipient: sent.recipientID)
-            try await cloudKit.append(command: command, grant: grant, asOwner: false)
+            if writingAsOwner {
+                guard grant.grantee?.id == sent.recipientID else { throw PermissionError.notAllowed }
+            } else {
+                _ = try snapshot.permissions.authorize(sender: senderID, recipient: sent.recipientID)
+            }
+            try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
         } catch {
             unreachableGrantIDs.insert(grant.id)
             reportCloud(error)
