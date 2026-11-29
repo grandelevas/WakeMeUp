@@ -181,6 +181,24 @@ enum GroupButtonPolicy {
     }
 }
 
+enum ContactWakeBlock: Equatable {
+    /// Someone paused this contact.
+    case paused
+    /// The invite is still waiting for them.
+    case waitingForAcceptance
+    /// They are on the list, but neither share can carry an alarm yet.
+    case connecting
+    /// The share that would carry the alarm could not be reached.
+    case unreachable
+}
+
+enum ContactWakeRoute: Equatable {
+    /// Write into their zone. This phone accepted their share.
+    case theirZone(UUID)
+    /// Write into the share they accepted from this phone.
+    case myZone(UUID)
+}
+
 enum ContactActionPolicy {
     static func canWake(_ contact: SharingContact) -> Bool {
         contact.wakeGrantID != nil
@@ -188,6 +206,56 @@ enum ContactActionPolicy {
 
     static func canAddToGroup(_ contact: SharingContact) -> Bool {
         contact.memberID != nil
+    }
+
+    /// An accepted share in either direction can carry Wake now and Set alarm.
+    /// Their zone is preferred. The share they accepted is used when the return share is not on this phone yet.
+    static func route(for contact: SharingContact, grants: [ShareGrant]) -> ContactWakeRoute? {
+        if let id = contact.wakeGrantID,
+           let grant = grants.first(where: { $0.id == id }),
+           grant.state == .active,
+           grant.grantee != nil {
+            return .theirZone(id)
+        }
+        if let id = contact.hostedGrantID,
+           let grant = grants.first(where: { $0.id == id }),
+           grant.state == .active,
+           grant.grantee != nil {
+            return .myZone(id)
+        }
+        return nil
+    }
+
+    static func block(
+        contact: SharingContact,
+        grants: [ShareGrant],
+        paused: Bool,
+        unreachableGrantIDs: Set<UUID>
+    ) -> ContactWakeBlock? {
+        if paused { return .paused }
+        guard let route = route(for: contact, grants: grants) else {
+            return contact.isPending ? .waitingForAcceptance : .connecting
+        }
+        let grantID: UUID
+        switch route {
+        case let .theirZone(id), let .myZone(id):
+            grantID = id
+        }
+        if unreachableGrantIDs.contains(grantID) { return .unreachable }
+        return nil
+    }
+
+    static func message(_ block: ContactWakeBlock, name: String) -> String {
+        switch block {
+        case .paused:
+            String(format: String(localized: "sharing.tile.paused"), name)
+        case .waitingForAcceptance:
+            String(localized: "sharing.tile.pending")
+        case .connecting:
+            String(format: String(localized: "sharing.tile.connecting"), name)
+        case .unreachable:
+            String(localized: "sharing.tile.offline")
+        }
     }
 }
 

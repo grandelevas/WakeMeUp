@@ -1406,6 +1406,69 @@ final class ContactRosterTests: XCTestCase {
             MutualInvite.shouldCreateReturnShare(accepted: accepted, profileID: me, existing: [accepted])
         )
     }
+
+    func testAnAcceptedInviteCanWakeWithoutTheReturnShare() {
+        let me = UUID()
+        let akhi = UUID()
+        var hosted = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/mine",
+            secret: "s",
+            owner: Participant(id: me, displayName: "Mateusz"),
+            grantee: Participant(id: akhi, displayName: "Akhi"),
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "grant-hosted",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        hosted.inviteeName = "Akhi"
+        let contacts = ContactRoster.contacts(profileID: me, grants: [hosted])
+        XCTAssertEqual(contacts.count, 1)
+        XCTAssertEqual(contacts[0].name, "Akhi")
+        XCTAssertNil(contacts[0].wakeGrantID)
+        XCTAssertFalse(contacts[0].isPending)
+        XCTAssertEqual(ContactActionPolicy.route(for: contacts[0], grants: [hosted]), .myZone(hosted.id))
+        XCTAssertNil(ContactActionPolicy.block(
+            contact: contacts[0],
+            grants: [hosted],
+            paused: false,
+            unreachableGrantIDs: []
+        ))
+        XCTAssertTrue(ContactActionPolicy.canAddToGroup(contacts[0]))
+        XCTAssertEqual(ContactActionPolicy.block(
+            contact: contacts[0],
+            grants: [hosted],
+            paused: true,
+            unreachableGrantIDs: []
+        ), .paused)
+        XCTAssertEqual(ContactActionPolicy.block(
+            contact: contacts[0],
+            grants: [hosted],
+            paused: false,
+            unreachableGrantIDs: [hosted.id]
+        ), .unreachable)
+
+        var waiting = hosted
+        waiting.grantee = nil
+        waiting.state = .pending
+        let pendingContacts = ContactRoster.contacts(profileID: me, grants: [waiting])
+        XCTAssertEqual(ContactActionPolicy.block(
+            contact: pendingContacts[0],
+            grants: [waiting],
+            paused: false,
+            unreachableGrantIDs: []
+        ), .waitingForAcceptance)
+        XCTAssertEqual(
+            ContactActionPolicy.message(.waitingForAcceptance, name: "Akhi"),
+            String(localized: "sharing.tile.pending")
+        )
+        XCTAssertEqual(
+            ContactActionPolicy.message(.unreachable, name: "Akhi"),
+            String(localized: "sharing.tile.offline")
+        )
+        XCTAssertTrue(ContactActionPolicy.message(.paused, name: "Akhi").contains("Akhi"))
+    }
 }
 
 final class AlarmNoteTests: XCTestCase {

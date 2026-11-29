@@ -5,6 +5,18 @@
       "date": "2026-11-28",
       "changes": {
         "en": [
+          "Wake now and Set alarm stay available for a contact who already accepted your invite. If an action cannot run, the reason is shown under the tiles and again when you tap it."
+        ],
+        "pl": [
+          "Obudź teraz i Ustaw alarm działają dla kontaktu, który już przyjął zaproszenie. Jeśli czynność jest niedostępna, powód jest pod kafelkami i po ich dotknięciu."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-28",
+      "changes": {
+        "en": [
           "A one-time alarm stays in the list after it rings, switched off. Turn it on again to schedule the next time. Alarms you sent stay in the sent list too."
         ],
         "pl": [

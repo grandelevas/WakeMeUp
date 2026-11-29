@@ -203,6 +203,11 @@
 "sharing.contacts" = "Kontakty";
 "sharing.wakeNow" = "Obudź teraz";
 "sharing.pause" = "Pauza";
+"sharing.tile.paused" = "%@ wstrzymał(a) budzenie.";
+"sharing.tile.pending" = "Czekamy na akceptację zaproszenia.";
+"sharing.tile.connecting" = "Jeszcze łączymy z %@.";
+"sharing.tile.offline" = "Brak połączenia z iCloud.";
+"sharing.tile.blockedTitle" = "Jeszcze niedostępne";
 "sharing.resume" = "Wznów";
 "sharing.paused" = "Współpraca wstrzymana";
 "sharing.wakeNow.soon" = "Budzik zadzwoni za około 2 minuty.";
