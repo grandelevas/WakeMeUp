@@ -229,7 +229,7 @@ struct SharingView: View {
                             systemImage: "alarm.fill",
                             unavailable: false
                         ) {
-                            Task { await model.sendToFriendGroup(id: group.id) }
+                            model.editAlarm(forFriendGroup: group.id)
                         }
                         ContactActionSpacer()
                         ContactActionSpacer()

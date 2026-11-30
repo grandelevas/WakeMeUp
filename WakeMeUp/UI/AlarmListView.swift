@@ -330,11 +330,11 @@ struct AlarmListView: View {
                                     SentAlarmRow(sent: sent) {
                                         model.editSentAlarm(sent)
                                     }
-                                        .swipeActions {
+                                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                             Button(role: .destructive) {
                                                 Task { await model.deleteSentAlarm(commandID: sent.commandID) }
                                             } label: {
-                                                Label("alarm.delete", systemImage: "trash")
+                                                Label("sharing.delete.confirm", systemImage: "trash")
                                             }
                                         }
                                 }
@@ -563,7 +563,8 @@ struct AlarmListView: View {
             .filter(\.isEnabled)
             .filter { !CollaborationPause.suppressesRinging($0, profileID: model.profile.id, grants: model.grants) }
             .compactMap { alarm -> (Alarm, Date)? in
-                guard let date = alarm.schedule.nextFireDate(from: now, calendar: calendar) else { return nil }
+                let candidate = AlarmSystemSchedule.fixedDate(for: alarm) ?? alarm.schedule.nextFireDate(from: now, calendar: calendar)
+                guard let date = candidate, date > now else { return nil }
                 return (alarm, date)
             }
             .min { $0.1 < $1.1 }
@@ -688,25 +689,7 @@ struct AlarmRow: View {
 
     private var subtitle: String {
         let label = alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : alarm.label
-        return "\(label), \(repeatText)"
-    }
-
-    private var repeatText: String {
-        switch alarm.schedule {
-        case let .oneShot(fireAt):
-            return fireAt.formatted(date: .abbreviated, time: .omitted)
-        case let .wallClock(_, _, days):
-            switch RepeatPatternClassifier.classify(days) {
-            case .never: return String(localized: "repeat.never")
-            case .everyDay: return String(localized: "repeat.everyDay")
-            case .weekdays: return String(localized: "repeat.weekdays")
-            case .weekends: return String(localized: "repeat.weekends")
-            case .custom:
-                return Weekday.sorted(days, calendar: .current)
-                    .map { $0.veryShortSymbol(calendar: .current) }
-                    .joined(separator: " ")
-            }
-        }
+        return "\(label), \(AlarmRepeatCaption.text(for: alarm))"
     }
 }
 
@@ -757,6 +740,9 @@ private struct SentAlarmRow: View {
             Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            Text(AlarmRepeatCaption.text(for: sent.alarm))
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Text(String(format: String(localized: "alarms.forRecipient"), sent.recipientName))
                 .font(.caption)
                 .foregroundStyle(appAccent)
@@ -765,6 +751,12 @@ private struct SentAlarmRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("sent-delivery-\(sent.commandID.uuidString)")
+            }
+            if SentAlarmResend.isDue(sent, now: .now) {
+                Button("sharing.sent.again", action: onEdit)
+                    .font(.caption)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
             }
             if let status = sent.wakeStatus {
                 Text(wakeStatusText(status, at: sent.wakeStatusAt))

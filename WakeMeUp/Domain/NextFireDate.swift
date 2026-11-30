@@ -31,3 +31,65 @@ enum NextFireDate {
         return nil
     }
 }
+
+enum AlarmFireMoment {
+    /// The clock time on the chosen calendar day. The day is taken from `day`; the clock time replaces whatever time that date carried.
+    static func combining(day: Date, hour: Int, minute: Int, calendar: Calendar) -> Date {
+        var parts = calendar.dateComponents([.year, .month, .day], from: day)
+        parts.hour = min(23, max(0, hour))
+        parts.minute = min(59, max(0, minute))
+        parts.second = 0
+        return calendar.date(from: parts) ?? day
+    }
+}
+
+enum AlarmSystemSchedule {
+    /// The exact instant to hand to AlarmKit. A repeating alarm has no single date.
+    static func fixedDate(for alarm: Alarm) -> Date? {
+        switch alarm.schedule {
+        case let .oneShot(fireAt):
+            return fireAt
+        case let .wallClock(_, _, days):
+            return days.isEmpty ? alarm.firesOnceAt : nil
+        }
+    }
+}
+
+enum AlarmDateLabel {
+    /// Short day label such as "pt, 4 gru" or "Fri, Dec 4".
+    static func text(for date: Date, locale: Locale, calendar: Calendar) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.dateFormat = "EEE, d MMM"
+        return formatter.string(from: date)
+    }
+}
+
+enum AlarmRepeatCaption {
+    static func text(for alarm: Alarm, locale: Locale = .current, calendar: Calendar = .current) -> String {
+        if alarm.schedule.repeatDays.isEmpty, let date = AlarmSystemSchedule.fixedDate(for: alarm) {
+            return AlarmDateLabel.text(for: date, locale: locale, calendar: calendar)
+        }
+        switch RepeatPatternClassifier.classify(alarm.schedule.repeatDays) {
+        case .never: return String(localized: "repeat.never")
+        case .everyDay: return String(localized: "repeat.everyDay")
+        case .weekdays: return String(localized: "repeat.weekdays")
+        case .weekends: return String(localized: "repeat.weekends")
+        case .custom:
+            return Weekday.sorted(alarm.schedule.repeatDays, calendar: calendar)
+                .map { $0.veryShortSymbol(calendar: calendar) }
+                .joined(separator: " ")
+        }
+    }
+}
+
+enum SentAlarmResend {
+    /// A one-time alarm whose moment has passed can be sent again. Repeating alarms stay as they are.
+    static func isDue(_ item: SentAlarm, now: Date) -> Bool {
+        guard !OneTimeAlarmExpiry.isRepeating(item.alarm.schedule) else { return false }
+        if item.wakeStatus != nil { return true }
+        guard let fire = AlarmSystemSchedule.fixedDate(for: item.alarm) else { return false }
+        return fire <= now
+    }
+}

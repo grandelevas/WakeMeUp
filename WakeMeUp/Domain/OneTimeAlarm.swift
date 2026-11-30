@@ -55,19 +55,6 @@ enum OneTimeAlarmExpiry {
         return copy
     }
 
-    static func shouldRemoveSent(_ item: SentAlarm, now: Date, calendar: Calendar) -> Bool {
-        if isRepeating(item.alarm.schedule) { return false }
-        if item.wakeStatus != nil { return true }
-        switch item.alarm.schedule {
-        case let .oneShot(fireAt):
-            return fireAt <= now
-        case .wallClock:
-            let due = item.alarm.firesOnceAt ?? item.alarm.schedule.nextFireDate(from: item.sentAt, calendar: calendar)
-            guard let due else { return false }
-            return due <= now
-        }
-    }
-
     /// Switch a finished one-time alarm off. An alarm that is still alerting or snoozed stays on.
     /// `rungIDs` are stops, so they are switched off even if AlarmKit has not caught up.
     static func partition(
@@ -79,7 +66,7 @@ enum OneTimeAlarmExpiry {
         keepAwake: Set<UUID> = []
     ) -> (alarms: [Alarm], sent: [SentAlarm]) {
         let awake = keepAwake.subtracting(rungIDs)
-        let keptAlarms = alarms.map { alarm -> Alarm in
+        let keptAlarms = alarms.compactMap { alarm -> Alarm? in
             let stamped = stamped(alarm, now: now, calendar: calendar)
             let finished = shouldRemove(
                 schedule: stamped.schedule,
@@ -88,17 +75,15 @@ enum OneTimeAlarmExpiry {
                 hasRung: rungIDs.contains(stamped.id)
             )
             guard finished, !awake.contains(stamped.id) else { return stamped }
+            // A one-time alarm someone else set is finished once it has rung. This phone's own one-time alarms stay, switched off.
+            if stamped.origin.isFromSomeoneElse {
+                return nil
+            }
             var copy = stamped
             copy.isEnabled = false
             return copy
         }
-        let keptSent = sent.map { item -> SentAlarm in
-            guard shouldRemoveSent(item, now: now, calendar: calendar) else { return item }
-            var copy = item
-            copy.alarm.isEnabled = false
-            return copy
-        }
-        return (keptAlarms, keptSent)
+        return (keptAlarms, sent)
     }
 
     /// Turning a finished one-time alarm back on aims it at the next time that clock time occurs.
