@@ -672,7 +672,7 @@ final class CloudKitSharingClient {
     }
 
     private func ensureDatabaseSubscription(_ id: String, in database: CKDatabase) async {
-        if (try? await database.subscription(withID: id)) != nil {
+        if (try? await database.subscription(for: id)) != nil {
             return
         }
         let subscription = CKDatabaseSubscription(subscriptionID: id)
