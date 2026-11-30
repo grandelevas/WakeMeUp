@@ -41,6 +41,13 @@ struct ShareGrant: Codable, Equatable, Hashable, Identifiable {
     func allows(sender: UUID, recipient: UUID) -> Bool {
         state == .active && grantee?.id == sender && owner.id == recipient
     }
+
+    /// A command can travel on the share they own, or on the share this phone owns that they accepted.
+    func delivers(_ command: RemoteAlarmCommand) -> Bool {
+        guard state == .active, command.grantID == id else { return false }
+        if allows(sender: command.senderID, recipient: command.recipientID) { return true }
+        return owner.id == command.senderID && grantee?.id == command.recipientID
+    }
 }
 
 enum PermissionError: Error, Equatable {
@@ -768,6 +775,24 @@ struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
     var videoRecordName: String? = nil
 }
 
+enum SentAlarmEdit {
+    /// A group send is several rows. Editing one of them changes every row in that group.
+    static func targets(in sent: [SentAlarm], commandID: UUID) -> [SentAlarm] {
+        guard let item = sent.first(where: { $0.commandID == commandID }) else { return [] }
+        guard let groupID = item.friendGroupID else { return [item] }
+        return sent.filter { $0.friendGroupID == groupID }
+    }
+
+    static func replacing(_ item: SentAlarm, with updated: Alarm) -> SentAlarm {
+        var copy = item
+        var alarm = updated
+        alarm.id = item.alarm.id
+        alarm.origin = item.alarm.origin
+        copy.alarm = alarm
+        return copy
+    }
+}
+
 enum RemoteAlarmNotice {
     /// Visible text after a remote alarm is stored, for example "Ola ustawił Ci budzik na 6:30".
     static func text(sender: String, schedule: AlarmSchedule) -> String {
@@ -796,8 +821,7 @@ enum RemoteCommandApplier {
         grant: ShareGrant,
         library: inout AlarmLibrary
     ) throws {
-        guard grant.id == command.grantID,
-              grant.allows(sender: command.senderID, recipient: command.recipientID) else {
+        guard grant.delivers(command) else {
             throw ApplyError.notAuthorized
         }
         let senderName = grant.grantee?.displayName ?? ""
@@ -818,7 +842,7 @@ enum RemoteCommandApplier {
             library.upsert(alarm)
         case .cancel:
             guard let alarmID = command.alarmID else { throw ApplyError.invalidPayload }
-            guard let existing = library.alarm(alarmID) else { throw ApplyError.missingAlarm }
+            guard let existing = library.alarm(alarmID) else { return }
             guard existing.origin.isOwned(by: command.senderID) else { throw ApplyError.notOwnedBySender }
             library.delete(id: alarmID)
         case .setEnabled:

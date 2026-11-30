@@ -173,6 +173,9 @@
 "sharing.wake.up" = "%@ wstał(a) o %@";
 "sharing.wake.asleep" = "%@ jeszcze śpi";
 "sharing.wake.rowUp" = "Wstał(a) o %@";
+"sharing.sent.unchangedTitle" = "Bez zmian";
+"sharing.sent.paused" = "%@ wstrzymał(a) budzenie, więc alarm nie został zmieniony na tym telefonie.";
+"sharing.sent.missing" = "Połączenie z %@ już nie działa, więc alarm nie został zmieniony.";
 "sharing.wake.rowAsleep" = "Jeszcze śpi";
 "sharing.yourName" = "Twoje imię";
 "sharing.ownName.help" = "To imię widzi druga osoba i powiadomienia. Jeśli zostawisz je puste, Wakito użyje imienia z iCloud.";

@@ -62,6 +62,8 @@ final class AppModel {
     var playingVideoFileID: String?
     /// When set, saving the editor sends the alarm to this grant instead of storing it locally.
     var editorRecipientGrantID: UUID?
+    /// When set, saving the editor updates this sent alarm instead of creating a local one.
+    var editingSentCommandID: UUID?
     var ringingAlarmID: UUID?
     private var heldRingingAlarm: Alarm?
     /// In-app snooze, recorded before AlarmKit reports the countdown.
@@ -268,20 +270,30 @@ final class AppModel {
 
     func addAlarm() {
         editorRecipientGrantID = nil
+        editingSentCommandID = nil
         editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
 
     func edit(_ alarm: Alarm) {
         editorRecipientGrantID = nil
+        editingSentCommandID = nil
         editor = AlarmDraft(alarm: alarm)
     }
 
     func closeEditor() {
         editor = nil
         editorRecipientGrantID = nil
+        editingSentCommandID = nil
+    }
+
+    func editSentAlarm(_ sent: SentAlarm) {
+        editorRecipientGrantID = nil
+        editingSentCommandID = sent.commandID
+        editor = AlarmDraft(alarm: sent.alarm)
     }
 
     func editAlarm(forContactGrant grantID: UUID) {
+        editingSentCommandID = nil
         editorRecipientGrantID = grantID
         editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
@@ -330,8 +342,14 @@ final class AppModel {
             return
         }
         let recipient = editorRecipientGrantID
+        let sentCommandID = editingSentCommandID
         editor = nil
         editorRecipientGrantID = nil
+        editingSentCommandID = nil
+        if let sentCommandID {
+            Task { await updateSentAlarm(commandID: sentCommandID, to: alarm) }
+            return
+        }
         if let recipient {
             let voice = voiceFile(for: alarm.soundID)
             Task { await sendToPhone(grantID: recipient, immediately: false, voiceFile: voice, prepared: alarm) }
@@ -867,7 +885,8 @@ final class AppModel {
                 if let index = grantsNow.firstIndex(where: { $0.id == updated.id }) {
                     grantsNow[index] = updated
                 }
-                if CollaborationPause.isPaused(profileID: mine, otherID: command.senderID, grants: grantsNow) {
+                if command.action != .cancel,
+                   CollaborationPause.isPaused(profileID: mine, otherID: command.senderID, grants: grantsNow) {
                     applied.append(command.id)
                     continue
                 }
@@ -1051,7 +1070,8 @@ final class AppModel {
         immediately: Bool,
         voiceFile: URL? = nil,
         friendGroup: FriendGroup? = nil,
-        prepared: Alarm? = nil
+        prepared: Alarm? = nil,
+        replacingCommandID: UUID? = nil
     ) async {
         guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
         let writingAsOwner = grant.owner.id == snapshot.profile.id
@@ -1158,7 +1178,12 @@ final class AppModel {
                 statusNoticeTitle = String(localized: "sharing.wakeNow")
                 statusNotice = String(localized: "sharing.wakeNow.soon")
             }
-            if !immediately {
+            if let replacingCommandID {
+                update { snapshot in
+                    guard let index = snapshot.sentAlarms.firstIndex(where: { $0.commandID == replacingCommandID }) else { return }
+                    snapshot.sentAlarms[index] = SentAlarmEdit.replacing(snapshot.sentAlarms[index], with: alarm)
+                }
+            } else if !immediately {
                 let sent = SentAlarm(
                     alarm: alarm,
                     recipientID: recipientID,
@@ -1187,6 +1212,55 @@ final class AppModel {
             } else {
                 reportCloud(error)
             }
+        }
+    }
+
+    func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
+        let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
+        var paused: [String] = []
+        var missing: [String] = []
+        for sent in targets {
+            guard let grant = grantForRecipient(sent.recipientID) else {
+                missing.append(sent.recipientName)
+                continue
+            }
+            if CollaborationPause.isPaused(
+                profileID: snapshot.profile.id,
+                otherID: sent.recipientID,
+                grants: snapshot.permissions.grants
+            ) {
+                paused.append(sent.recipientName)
+                continue
+            }
+            let voice = voiceFile(for: alarm.soundID)
+            await sendToPhone(
+                grantID: grant.id,
+                immediately: false,
+                voiceFile: voice,
+                prepared: SentAlarmEdit.replacing(sent, with: alarm).alarm,
+                replacingCommandID: sent.commandID
+            )
+        }
+        var lines: [String] = []
+        if !paused.isEmpty {
+            lines.append(String(format: String(localized: "sharing.sent.paused"), paused.joined(separator: ", ")))
+        }
+        if !missing.isEmpty {
+            lines.append(String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", ")))
+        }
+        if !lines.isEmpty {
+            statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
+            statusNotice = lines.joined(separator: "\n")
+        }
+    }
+
+    private func grantForRecipient(_ recipientID: UUID) -> ShareGrant? {
+        let senderID = snapshot.profile.id
+        return snapshot.permissions.grants.first { grant in
+            guard grant.state == .active else { return false }
+            let theirs = grant.owner.id == recipientID && grant.grantee?.id == senderID
+            let mine = grant.owner.id == senderID && grant.grantee?.id == recipientID
+            return theirs || mine
         }
     }
 

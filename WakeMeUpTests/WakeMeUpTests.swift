@@ -865,6 +865,81 @@ final class PermissionTests: XCTestCase {
         )
         try RemoteCommandApplier.apply(command: cancel, grant: grant, library: &library)
         XCTAssertTrue(library.alarms.isEmpty)
+        try RemoteCommandApplier.apply(command: cancel, grant: grant, library: &library)
+    }
+
+    func testSenderCancelOnTheirOwnShareRemovesTheAlarmAndASecondCancelIsHarmless() throws {
+        let sender = Participant(id: UUID(), displayName: "Mateusz")
+        let akhi = Participant(id: UUID(), displayName: "Akhi")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/mine",
+            secret: "s",
+            owner: sender,
+            grantee: akhi,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        let alarm = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: []),
+            label: "Morning",
+            soundID: "bell",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .remote(senderID: sender.id, senderName: "Mateusz", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        var library = AlarmLibrary()
+        library.upsert(alarm)
+        let cancel = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: grant.id,
+            senderID: sender.id,
+            recipientID: akhi.id,
+            action: .cancel,
+            createdAt: .now,
+            alarm: nil,
+            alarmID: alarm.id,
+            enabled: nil
+        )
+        XCTAssertTrue(grant.delivers(cancel))
+        XCTAssertFalse(grant.allows(sender: sender.id, recipient: akhi.id))
+        try RemoteCommandApplier.apply(command: cancel, grant: grant, library: &library)
+        XCTAssertTrue(library.alarms.isEmpty)
+        try RemoteCommandApplier.apply(command: cancel, grant: grant, library: &library)
+        let group = UUID()
+        let first = SentAlarm(alarm: alarm, recipientID: akhi.id, recipientName: "Akhi", sentAt: .now, commandID: UUID(), friendGroupID: group, friendGroupName: "Rodzina")
+        var secondAlarm = alarm
+        secondAlarm.id = UUID()
+        let second = SentAlarm(alarm: secondAlarm, recipientID: UUID(), recipientName: "Ola", sentAt: .now, commandID: UUID(), friendGroupID: group, friendGroupName: "Rodzina")
+        let alone = SentAlarm(alarm: alarm, recipientID: akhi.id, recipientName: "Akhi", sentAt: .now, commandID: UUID())
+        XCTAssertEqual(SentAlarmEdit.targets(in: [first, second, alone], commandID: first.commandID).map(\.recipientName), ["Akhi", "Ola"])
+        XCTAssertEqual(SentAlarmEdit.targets(in: [first, alone], commandID: alone.commandID).map(\.commandID), [alone.commandID])
+        let edited = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 8, minute: 15, repeatDays: [.monday]),
+            label: "Later",
+            soundID: "morning",
+            snoozeEnabled: false,
+            snoozeMinutes: 5,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let replaced = SentAlarmEdit.replacing(first, with: edited)
+        XCTAssertEqual(replaced.alarm.id, first.alarm.id)
+        XCTAssertEqual(replaced.alarm.label, "Later")
+        XCTAssertEqual(replaced.alarm.schedule.hour, 8)
+        XCTAssertEqual(replaced.friendGroupID, group)
     }
 
     func testRevokedGrantRejectsCommands() throws {

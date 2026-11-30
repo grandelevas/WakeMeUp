@@ -327,7 +327,9 @@ struct AlarmListView: View {
                             }
                             ForEach(section.rows) { row in
                                 if let sent = model.snapshot.sentAlarms.first(where: { $0.commandID == row.commandID }) {
-                                    SentAlarmRow(sent: sent)
+                                    SentAlarmRow(sent: sent) {
+                                        model.editSentAlarm(sent)
+                                    }
                                         .swipeActions {
                                             Button(role: .destructive) {
                                                 Task { await model.deleteSentAlarm(commandID: sent.commandID) }
@@ -713,32 +715,14 @@ private struct SentAlarmRow: View {
     @Environment(AppModel.self) private var model
     @State private var preview = SoundPreviewPlayer()
     let sent: SentAlarm
+    var onEdit: () -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(parts.time)
-                        .font(.system(size: 52, weight: .thin))
-                        .monospacedDigit()
-                    if !parts.period.isEmpty {
-                        Text(parts.period)
-                            .font(.title3)
-                    }
-                }
-                Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text(String(format: String(localized: "alarms.forRecipient"), sent.recipientName))
-                    .font(.caption)
-                    .foregroundStyle(appAccent)
-                if let status = sent.wakeStatus {
-                    Text(wakeStatusText(status, at: sent.wakeStatusAt))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("sent-status-\(sent.commandID.uuidString)")
-                }
+            Button(action: onEdit) {
+                sentSummary
             }
+            .buttonStyle(.plain)
             if sent.alarm.soundID.hasPrefix("voice-"),
                let url = SoundFiles.previewURL(for: sent.alarm.soundID, customSounds: model.customSounds) {
                 Button {
@@ -757,6 +741,32 @@ private struct SentAlarmRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("sent-alarm-\(sent.commandID.uuidString)")
+    }
+
+    private var sentSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(parts.time)
+                    .font(.system(size: 52, weight: .thin))
+                    .monospacedDigit()
+                if !parts.period.isEmpty {
+                    Text(parts.period)
+                        .font(.title3)
+                }
+            }
+            Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Text(String(format: String(localized: "alarms.forRecipient"), sent.recipientName))
+                .font(.caption)
+                .foregroundStyle(appAccent)
+            if let status = sent.wakeStatus {
+                Text(wakeStatusText(status, at: sent.wakeStatusAt))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("sent-status-\(sent.commandID.uuidString)")
+            }
+        }
     }
 
     private func wakeStatusText(_ status: WakeStatusKind, at date: Date?) -> String {

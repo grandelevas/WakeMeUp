@@ -106,7 +106,7 @@ struct AlarmEditorView: View {
                     Text("alarm.song.help")
                 }
 
-                if !draft.isNew {
+                if !draft.isNew, model.editingSentCommandID == nil {
                     Section {
                         Button("alarm.delete", role: .destructive) {
                             preview.stop()
