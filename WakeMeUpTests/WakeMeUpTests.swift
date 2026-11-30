@@ -1861,14 +1861,22 @@ final class MutualInviteTests: XCTestCase {
         let fresh = ExistingRecordSave.record(existing: nil, recordType: VideoAssetField.recordType, recordID: id)
         XCTAssertNil(fresh.recordChangeTag)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        let replacement = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        let voiceFile = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).m4a")
         try Data([0x00, 0x01]).write(to: file)
-        let asset = CKAsset(fileURL: file)
+        try Data([0x02]).write(to: replacement)
+        try Data([0x03]).write(to: voiceFile)
         let parent = CKRecord.ID(recordName: "grant-1", zoneID: zone)
-        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: asset, parent: parent, to: chosen)
+        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: CKAsset(fileURL: file), parent: parent, to: chosen)
         XCTAssertNotNil(VideoAssetField.asset(from: chosen))
         XCTAssertEqual(chosen["grantJSON"] as? NSString, "keep" as NSString)
         XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
-        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: asset, parent: CKRecord.ID(recordName: "other", zoneID: zone), to: chosen)
+        ExistingRecordSave.apply(
+            assetKey: VideoAssetField.key,
+            asset: CKAsset(fileURL: replacement),
+            parent: CKRecord.ID(recordName: "other", zoneID: zone),
+            to: chosen
+        )
         XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
         let conflict = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
         XCTAssertTrue(ExistingRecordSave.isConflict(conflict))
@@ -1890,7 +1898,7 @@ final class MutualInviteTests: XCTestCase {
             recordType: VoiceAssetField.recordType,
             recordID: CKRecord.ID(recordName: "voice-1", zoneID: zone)
         )
-        ExistingRecordSave.apply(assetKey: VoiceAssetField.key, asset: asset, parent: nil, to: voice)
+        ExistingRecordSave.apply(assetKey: VoiceAssetField.key, asset: CKAsset(fileURL: voiceFile), parent: nil, to: voice)
         XCTAssertNotNil(VoiceAssetField.asset(from: voice))
         XCTAssertEqual(voice.recordType, VideoAssetField.recordType)
         let client = CKRecord(recordType: "WMRoot", recordID: CKRecord.ID(recordName: "grant-1", zoneID: zone))
@@ -1900,6 +1908,8 @@ final class MutualInviteTests: XCTestCase {
         ExistingRecordSave.copyChangedKeys(from: client, to: grantServer)
         XCTAssertEqual(grantServer["commandsJSON"] as? NSString, "[{}]" as NSString)
         try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: replacement)
+        try? FileManager.default.removeItem(at: voiceFile)
     }
 
     func testZoneNotFoundIsRecognizedAndAnExistingZoneIsNot() {
