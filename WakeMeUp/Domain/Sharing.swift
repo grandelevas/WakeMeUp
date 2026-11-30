@@ -316,9 +316,17 @@ enum PersonName {
         return nonempty(grant.owner.displayName) ?? generic
     }
 
-    /// Sender name on the phone that rings: their own name, then the inviter's label.
-    static func senderName(grant: ShareGrant) -> String {
-        nonempty(grant.grantee?.displayName) ?? nonempty(grant.inviteeName) ?? ""
+    /// The person who wrote the command, not the person who receives it.
+    /// A stored name wins. Otherwise the id is matched to the owner or the participant on this share.
+    static func senderName(command: RemoteAlarmCommand, grant: ShareGrant) -> String {
+        if let written = nonempty(command.senderName) { return written }
+        if grant.owner.id == command.senderID {
+            return nonempty(grant.owner.displayName) ?? ""
+        }
+        if grant.grantee?.id == command.senderID {
+            return nonempty(grant.grantee?.displayName) ?? nonempty(grant.inviteeName) ?? ""
+        }
+        return ""
     }
 }
 
@@ -891,6 +899,10 @@ struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
     var voiceRecordName: String? = nil
     /// Record name of the WMVoice record whose `Video` asset is this alarm's video message.
     var videoRecordName: String? = nil
+    /// Display name of the person who wrote this command. The receiver must not substitute their own name.
+    var senderName: String? = nil
+    /// CloudKit user record name of the sender, when the phone knew it at send time.
+    var senderUserRecordName: String? = nil
 }
 
 enum SentDelivery: Equatable {
@@ -968,7 +980,7 @@ enum RemoteCommandApplier {
         guard grant.delivers(command) else {
             throw ApplyError.notAuthorized
         }
-        let senderName = grant.grantee?.displayName ?? ""
+        let senderName = PersonName.senderName(command: command, grant: grant)
         switch command.action {
         case .upsert, .triggerNow:
             guard var alarm = command.alarm else { throw ApplyError.invalidPayload }

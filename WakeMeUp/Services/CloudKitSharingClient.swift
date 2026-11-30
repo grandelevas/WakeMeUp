@@ -365,6 +365,15 @@ final class CloudKitSharingClient {
         guard status == .available else { throw RemoteBackendError.notSignedIn }
     }
 
+    func currentUserRecordName() async -> String? {
+        do {
+            try await requireAccount()
+            return try await container.userRecordID().recordName
+        } catch {
+            return nil
+        }
+    }
+
     func currentUserName() async -> String? {
         do {
             try await requireAccount()

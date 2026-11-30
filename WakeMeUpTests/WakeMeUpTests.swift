@@ -1764,10 +1764,50 @@ final class MutualInviteTests: XCTestCase {
             cloudKitOwnerName: "_owner",
             inviteeName: "Ola"
         )
-        XCTAssertEqual(PersonName.senderName(grant: grant), "Aleksandra")
+        let mateuszID = grant.owner.id
+        let akhilaID = grant.grantee?.id ?? UUID()
+        let fromOwner = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: grant.id,
+            senderID: mateuszID,
+            recipientID: akhilaID,
+            action: .upsert,
+            createdAt: .now,
+            alarm: nil,
+            alarmID: nil,
+            enabled: true,
+            senderName: "Mateusz"
+        )
+        XCTAssertEqual(PersonName.senderName(command: fromOwner, grant: grant), "Mateusz")
+        var legacyOwner = fromOwner
+        legacyOwner.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: legacyOwner, grant: grant), "Mateusz")
+        var fromGrantee = fromOwner
+        fromGrantee.senderID = akhilaID
+        fromGrantee.recipientID = mateuszID
+        fromGrantee.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: fromGrantee, grant: grant), "Aleksandra")
         var unnamed = grant
         unnamed.grantee?.displayName = " "
-        XCTAssertEqual(PersonName.senderName(grant: unnamed), "Ola")
+        XCTAssertEqual(PersonName.senderName(command: fromGrantee, grant: unnamed), "Ola")
+        let returning = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/back",
+            secret: "s",
+            owner: grant.grantee ?? Participant(id: akhilaID, displayName: "Akhila"),
+            grantee: grant.owner,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "grant-back",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_akhila"
+        )
+        var mateuszOnHerShare = fromOwner
+        mateuszOnHerShare.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: mateuszOnHerShare, grant: returning), "Mateusz")
+        let notice = RemoteAlarmNotice.text(sender: "Mateusz", schedule: .wallClock(hour: 6, minute: 30, repeatDays: []))
+        XCTAssertTrue(notice.contains("Mateusz"))
+        XCTAssertFalse(notice.contains("Akhila"))
     }
 
     func testOneAcceptanceCreatesTheReturnShareAndTheInviterAcceptsItOnce() {

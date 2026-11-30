@@ -5,10 +5,10 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
-          "Pausing a contact says that you paused it, and only you can resume it. If the other person paused it, their name is shown and the resume button stays off. Each of you resumes your own pause."
+          "Pausing a contact says that you paused it, and only you can resume it. If the other person paused it, their name is shown and the resume button stays off. Each of you resumes your own pause. An alarm you set is announced with your name, not theirs."
         ],
         "pl": [
-          "Wstrzymanie kontaktu mówi, że to Ty wstrzymałeś współpracę, i tylko Ty możesz ją wznowić. Jeśli wstrzymała ją druga osoba, widać jej imię, a wznowienie jest wyłączone. Każde z was wznawia swoją pauzę."
+          "Wstrzymanie kontaktu mówi, że to Ty wstrzymałeś współpracę, i tylko Ty możesz ją wznowić. Jeśli wstrzymała ją druga osoba, widać jej imię, a wznowienie jest wyłączone. Każde z was wznawia swoją pauzę. Budzik, który ustawisz, jest ogłaszany Twoim imieniem, nie imieniem tej osoby."
         ]
       }
     },
