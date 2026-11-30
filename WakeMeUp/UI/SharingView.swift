@@ -223,12 +223,16 @@ struct SharingView: View {
                     Text(memberNames(group))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    ContactActionTile(
-                        title: "sharing.setAlarm",
-                        systemImage: "alarm.fill",
-                        unavailable: false
-                    ) {
-                        Task { await model.sendToFriendGroup(id: group.id) }
+                    ContactActionRow {
+                        ContactActionTile(
+                            title: "sharing.setAlarm",
+                            systemImage: "alarm.fill",
+                            unavailable: false
+                        ) {
+                            Task { await model.sendToFriendGroup(id: group.id) }
+                        }
+                        ContactActionSpacer()
+                        ContactActionSpacer()
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -374,7 +378,7 @@ struct SharingView: View {
                             paused: paused,
                             unreachableGrantIDs: model.unreachableGrantIDs
                         )
-                        HStack(alignment: .top, spacing: 8) {
+                        ContactActionRow {
                             ContactActionTile(
                                 title: "sharing.wakeNow",
                                 systemImage: "sun.max.fill",
@@ -516,6 +520,29 @@ private struct ContactPauseTile: View {
     }
 }
 
+private enum ContactActionMetrics {
+    static let spacing: CGFloat = 8
+    static let minHeight: CGFloat = 80
+}
+
+private struct ContactActionRow<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: ContactActionMetrics.spacing) {
+            content()
+        }
+    }
+}
+
+private struct ContactActionSpacer: View {
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, minHeight: ContactActionMetrics.minHeight)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct ContactActionTile: View {
     @Environment(\.appAccent) private var appAccent
     let title: LocalizedStringKey
@@ -535,7 +562,7 @@ private struct ContactActionTile: View {
                     .minimumScaleFactor(0.75)
             }
             .foregroundStyle(unavailable ? Color.secondary : appAccent)
-            .frame(maxWidth: .infinity, minHeight: 80)
+            .frame(maxWidth: .infinity, minHeight: ContactActionMetrics.minHeight)
             .padding(.horizontal, 6)
             .padding(.vertical, 8)
             .background(
