@@ -697,7 +697,10 @@ final class CloudKitSharingClient {
             try await commit(record, in: database)
         } catch {
             guard ExistingRecordSave.isConflict(error) else { throw error }
-            let server = ExistingRecordSave.serverRecord(in: error) ?? (try? await database.record(for: recordID))
+            var server = ExistingRecordSave.serverRecord(in: error)
+            if server == nil {
+                server = try? await database.record(for: recordID)
+            }
             guard let server else { return }
             ExistingRecordSave.apply(assetKey: assetKey, asset: asset, parent: rootID, to: server)
             do {
