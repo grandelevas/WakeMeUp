@@ -1043,6 +1043,7 @@ final class AppModel {
     }
 
     func reportCloud(_ error: Error) {
+        guard ExistingRecordSave.shouldSurface(error) else { return }
         let summary: String
         switch ShareFailureKind.classify(error) {
         case .shareLinkGone:
@@ -1190,7 +1191,7 @@ final class AppModel {
                     try await cloudKit.saveVoice(file: voiceFile, recordName: attemptedVoice, grant: grant, asOwner: writingAsOwner)
                     uploaded = true
                 } catch {
-                    voiceDetail = CloudKitErrorText.detail(for: error)
+                    voiceDetail = CloudKitErrorText.userFacingDetail(for: error) ?? ""
                 }
             }
             let payload = OutgoingVoice.payload(soundID: alarm.soundID, voiceName: attemptedVoice, uploaded: uploaded)
@@ -1210,7 +1211,7 @@ final class AppModel {
                 try await cloudKit.saveVideo(file: videoFile, recordName: videoID, grant: grant, asOwner: writingAsOwner)
                 uploaded = true
             } catch {
-                videoDetail = CloudKitErrorText.detail(for: error)
+                videoDetail = CloudKitErrorText.userFacingDetail(for: error) ?? ""
             }
             let payload = OutgoingVideo.payload(recordName: videoID, uploaded: uploaded)
             videoName = payload.recordName

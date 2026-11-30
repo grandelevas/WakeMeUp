@@ -5,6 +5,18 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
+          "Saving an alarm that already has a video or voice message updates that recording instead of reporting that it already exists."
+        ],
+        "pl": [
+          "Zapis alarmu, który już ma nagranie wideo albo głos, aktualizuje to nagranie zamiast zgłaszać, że już istnieje."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "changes": {
+        "en": [
           "A change or a cancellation of an alarm you already sent still reaches the other phone while waking is paused. Each sent alarm shows Delivered or Waiting, and a waiting change is sent again when the connection returns."
         ],
         "pl": [

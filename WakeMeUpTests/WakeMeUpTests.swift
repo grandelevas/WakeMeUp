@@ -1850,6 +1850,58 @@ final class MutualInviteTests: XCTestCase {
         XCTAssertNil(grant.wakeReports)
     }
 
+    func testAnExistingVideoRecordIsUpdatedAndTheConflictIsHidden() throws {
+        let zone = CKRecordZone.ID(zoneName: "WakeMeUp", ownerName: CKCurrentUserDefaultName)
+        let name = "video-46FF5333-2F8C-4879-BE34-3238A08D2A7B"
+        let id = CKRecord.ID(recordName: name, zoneID: zone)
+        let server = CKRecord(recordType: VideoAssetField.recordType, recordID: id)
+        server["grantJSON"] = "keep" as NSString
+        let chosen = ExistingRecordSave.record(existing: server, recordType: VideoAssetField.recordType, recordID: id)
+        XCTAssertTrue(chosen === server)
+        let fresh = ExistingRecordSave.record(existing: nil, recordType: VideoAssetField.recordType, recordID: id)
+        XCTAssertNil(fresh.recordChangeTag)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        try Data([0x00, 0x01]).write(to: file)
+        let asset = CKAsset(fileURL: file)
+        let parent = CKRecord.ID(recordName: "grant-1", zoneID: zone)
+        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: asset, parent: parent, to: chosen)
+        XCTAssertNotNil(VideoAssetField.asset(from: chosen))
+        XCTAssertEqual(chosen["grantJSON"] as? NSString, "keep" as NSString)
+        XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
+        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: asset, parent: CKRecord.ID(recordName: "other", zoneID: zone), to: chosen)
+        XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
+        let conflict = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+        XCTAssertTrue(ExistingRecordSave.isConflict(conflict))
+        XCTAssertFalse(ExistingRecordSave.shouldSurface(conflict))
+        XCTAssertTrue(ExistingRecordSave.serverRecord(in: conflict) === server)
+        XCTAssertNil(CloudKitErrorText.alertMessage(for: conflict, context: .sendingAlarm))
+        XCTAssertNil(CloudKitErrorText.alertMessage(for: conflict, context: .creatingInvite))
+        XCTAssertNil(CloudKitErrorText.userFacingDetail(for: conflict))
+        XCTAssertNotNil(CloudKitErrorText.alertMessage(for: CKError(.networkUnavailable), context: .sendingAlarm))
+        let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: conflict]])
+        XCTAssertTrue(ExistingRecordSave.isConflict(partial))
+        XCTAssertTrue(ExistingRecordSave.serverRecord(in: partial) === server)
+        XCTAssertEqual(ExistingRecordSave.policy, .changedKeys)
+        XCTAssertTrue(GrantConflictRetry.shouldRetry(attempt: 1))
+        XCTAssertTrue(GrantConflictRetry.shouldRetry(attempt: 2))
+        XCTAssertFalse(GrantConflictRetry.shouldRetry(attempt: GrantConflictRetry.limit))
+        let voice = ExistingRecordSave.record(
+            existing: nil,
+            recordType: VoiceAssetField.recordType,
+            recordID: CKRecord.ID(recordName: "voice-1", zoneID: zone)
+        )
+        ExistingRecordSave.apply(assetKey: VoiceAssetField.key, asset: asset, parent: nil, to: voice)
+        XCTAssertNotNil(VoiceAssetField.asset(from: voice))
+        XCTAssertEqual(voice.recordType, VideoAssetField.recordType)
+        let client = CKRecord(recordType: "WMRoot", recordID: CKRecord.ID(recordName: "grant-1", zoneID: zone))
+        client["commandsJSON"] = "[{}]" as NSString
+        let grantServer = CKRecord(recordType: "WMRoot", recordID: client.recordID)
+        grantServer["commandsJSON"] = "[]" as NSString
+        ExistingRecordSave.copyChangedKeys(from: client, to: grantServer)
+        XCTAssertEqual(grantServer["commandsJSON"] as? NSString, "[{}]" as NSString)
+        try? FileManager.default.removeItem(at: file)
+    }
+
     func testZoneNotFoundIsRecognizedAndAnExistingZoneIsNot() {
         XCTAssertTrue(CloudKitZoneFailure.isZoneNotFound(CKError(.zoneNotFound)))
         XCTAssertFalse(CloudKitZoneFailure.isZoneNotFound(CKError(.serverRecordChanged)))
