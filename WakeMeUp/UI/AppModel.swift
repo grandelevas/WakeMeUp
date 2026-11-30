@@ -268,7 +268,7 @@ final class AppModel {
 
     func addAlarm() {
         editorRecipientGrantID = nil
-        editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: defaultAlarmSoundID)
+        editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
 
     func edit(_ alarm: Alarm) {
@@ -283,7 +283,7 @@ final class AppModel {
 
     func editAlarm(forContactGrant grantID: UUID) {
         editorRecipientGrantID = grantID
-        editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: defaultAlarmSoundID)
+        editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
 
     func installLocalVoice(_ url: URL) -> String? {
@@ -378,6 +378,16 @@ final class AppModel {
         DefaultAlarmSound.setSoundID(resolved, in: .standard)
     }
 
+    /// Reads Settings again. A value remembered at launch is not used for a new alarm.
+    func soundForNewAlarm() -> String {
+        let resolved = DefaultAlarmSound.forNewAlarm(
+            in: .standard,
+            availableCustomIDs: Set(snapshot.customSounds.map(\.id))
+        )
+        defaultAlarmSoundID = resolved
+        return resolved
+    }
+
     var activeNapFireDate: Date? {
         guard let napSession, napSession.isRunning(at: .now) else { return nil }
         return napSession.fireAt
@@ -444,7 +454,7 @@ final class AppModel {
     }
 
     func addSpokenAlarm(at date: Date) async {
-        let alarm = SpokenAlarm.make(at: date, snoozeMinutes: defaultSnoozeMinutes, soundID: defaultAlarmSoundID)
+        let alarm = SpokenAlarm.make(at: date, snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
         update { $0.library.upsert(alarm) }
         await reschedule(requestAccess: true)
     }
@@ -1007,22 +1017,33 @@ final class AppModel {
     }
 
     func sendToFriendGroup(id: UUID) async {
-        guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else { return }
-        let grants = snapshot.permissions.grants.filter {
-            $0.state == .active && $0.grantee?.id == snapshot.profile.id && group.memberIDs.contains($0.owner.id)
+        guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else {
+            report(summary: String(localized: "sharing.friendGroups.addFailed"))
+            return
         }
-        for grant in grants {
-            await sendToPhone(grantID: grant.id, immediately: false, friendGroup: group)
+        let people = ContactRoster.contacts(profileID: snapshot.profile.id, grants: snapshot.permissions.grants)
+        var sent = 0
+        for member in group.memberIDs {
+            guard let contact = people.first(where: { $0.memberID == member }),
+                  let grantID = ContactActionPolicy.route(for: contact, grants: snapshot.permissions.grants)?.grantID else {
+                continue
+            }
+            await sendToPhone(grantID: grantID, immediately: false, friendGroup: group)
+            sent += 1
+        }
+        if sent == 0 {
+            report(summary: String(localized: "sharing.friendGroups.sendFailed"))
         }
     }
 
-    func addMember(_ memberID: UUID, toGroup groupID: UUID) {
-        update {
-            guard let index = $0.friendGroups.firstIndex(where: { $0.id == groupID }) else { return }
-            if !$0.friendGroups[index].memberIDs.contains(memberID) {
-                $0.friendGroups[index].memberIDs.append(memberID)
-            }
+    @discardableResult
+    func addMember(_ memberID: UUID, toGroup groupID: UUID) -> Bool {
+        guard let updated = FriendGroupMembership.inserted(memberID, into: snapshot.friendGroups, groupID: groupID) else {
+            report(summary: String(localized: "sharing.friendGroups.addFailed"))
+            return false
         }
+        update { $0.friendGroups = updated }
+        return true
     }
 
     func sendToPhone(
@@ -1047,7 +1068,7 @@ final class AppModel {
                 ? .oneShot(fireAt: Date().addingTimeInterval(3))
                 : .wallClock(hour: remoteHour, minute: remoteMinute, repeatDays: []),
             label: remoteLabel,
-            soundID: defaultAlarmSoundID,
+            soundID: soundForNewAlarm(),
             snoozeEnabled: true,
             snoozeMinutes: defaultSnoozeMinutes,
             isEnabled: true,

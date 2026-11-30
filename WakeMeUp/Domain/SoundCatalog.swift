@@ -48,12 +48,31 @@ enum DefaultAlarmSound {
         defaults.set(trimmed.isEmpty ? SoundCatalog.defaultID : trimmed, forKey: key)
     }
 
+    /// The sound a new alarm should use right now. Reads storage again so a choice made in Settings is not a value cached at launch.
+    static func forNewAlarm(in defaults: UserDefaults, availableCustomIDs: Set<String>) -> String {
+        resolved(soundID(in: defaults), availableCustomIDs: availableCustomIDs)
+    }
+
     /// Bundled sounds and custom sounds still on this phone are kept. Anything else falls back to the built-in sound.
     static func resolved(_ id: String, availableCustomIDs: Set<String>) -> String {
         let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
         if SoundCatalog.isBundled(trimmed) { return trimmed }
         if availableCustomIDs.contains(trimmed) { return trimmed }
         return SoundCatalog.defaultID
+    }
+}
+
+enum VoiceRemoval {
+    /// Deleting the recording selects the fallback sound and must not start playback.
+    static func sound(afterClearing current: String, fallback: String) -> String {
+        current.hasPrefix("voice-") ? fallback : current
+    }
+}
+
+enum SoundChoicePreview {
+    /// The menu starts a preview only when the person picks a sound. A selection written by the editor does not.
+    static func plays(whenPickerChanges: Bool) -> Bool {
+        whenPickerChanges
     }
 }
 

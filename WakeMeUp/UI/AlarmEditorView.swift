@@ -176,14 +176,16 @@ struct AlarmEditorView: View {
                     }
                 },
                 onClear: {
+                    preview.stop()
                     if let previous = installedVoiceID {
                         model.removeLocalVoice(previous)
                         installedVoiceID = nil
                     }
                     recorder.discard()
-                    if draft.soundID.hasPrefix("voice-") {
-                        draft.soundID = SoundCatalog.defaultID
-                    }
+                    draft.soundID = VoiceRemoval.sound(
+                        afterClearing: draft.soundID,
+                        fallback: model.soundForNewAlarm()
+                    )
                 }
             )
         }

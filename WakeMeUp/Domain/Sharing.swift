@@ -197,6 +197,12 @@ enum ContactWakeRoute: Equatable {
     case theirZone(UUID)
     /// Write into the share they accepted from this phone.
     case myZone(UUID)
+
+    var grantID: UUID {
+        switch self {
+        case let .theirZone(id), let .myZone(id): id
+        }
+    }
 }
 
 enum ContactActionPolicy {
@@ -512,6 +518,24 @@ enum WakeStatusApply {
             ))
         }
         return changes
+    }
+}
+
+enum FriendGroupMembership {
+    static func names(memberIDs: [UUID], contacts: [SharingContact]) -> [String] {
+        memberIDs.compactMap { id in
+            contacts.first { $0.memberID == id }?.name
+        }
+    }
+
+    /// Returns nil when the group does not exist. An id already stored is left as it is.
+    static func inserted(_ memberID: UUID, into groups: [FriendGroup], groupID: UUID) -> [FriendGroup]? {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return nil }
+        var copy = groups
+        if !copy[index].memberIDs.contains(memberID) {
+            copy[index].memberIDs.append(memberID)
+        }
+        return copy
     }
 }
 

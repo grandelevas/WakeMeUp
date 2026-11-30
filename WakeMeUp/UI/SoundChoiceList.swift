@@ -13,29 +13,18 @@ struct SoundChoiceList: View {
 
     var body: some View {
         Section(title) {
-            Picker("alarm.sound", selection: $soundID) {
+            Picker("alarm.sound", selection: pickerSelection) {
                 ForEach(SoundCatalog.bundled) { sound in
                     Text(LocalizedStringKey(sound.localizationKey)).tag(sound.id)
                 }
-                if !voiceRecordings.isEmpty {
-                    Section("sound.voice.mine") {
-                        ForEach(voiceRecordings) { sound in
-                            Text(sound.displayName).tag(sound.id)
-                        }
-                    }
+                ForEach(voiceRecordings) { sound in
+                    Text(sound.displayName).tag(sound.id)
                 }
-                if !importedSounds.isEmpty {
-                    Section("sound.mine") {
-                        ForEach(importedSounds) { sound in
-                            Text(sound.displayName).tag(sound.id)
-                        }
-                    }
+                ForEach(importedSounds) { sound in
+                    Text(sound.displayName).tag(sound.id)
                 }
             }
             .pickerStyle(.menu)
-            .onChange(of: soundID) { _, id in
-                choose(id)
-            }
             if showsImport {
                 Button("sound.import", action: onImport)
             }
@@ -83,27 +72,28 @@ struct SoundChoiceList: View {
         model.customSounds.first { $0.id == soundID }
     }
 
+    /// Playback runs only from this setter. Assigning `soundID` elsewhere, such as deleting a voice, does not.
+    private var pickerSelection: Binding<String> {
+        Binding(
+            get: { soundID },
+            set: { newValue in
+                guard newValue != soundID else { return }
+                soundID = newValue
+                guard let url = SoundFiles.previewURL(for: newValue, customSounds: model.customSounds) else {
+                    preview.stop()
+                    return
+                }
+                preview.play(id: newValue, url: url)
+            }
+        )
+    }
+
     private func delete(_ sound: CustomSound) {
+        preview.stop()
         if soundID == sound.id {
             soundID = SoundCatalog.defaultID
         }
-        if preview.isPlaying(sound.id) {
-            preview.stop()
-        }
         model.deleteCustomSound(sound.id)
-    }
-
-    private func choose(_ id: String) {
-        if soundID == id, preview.isPlaying(id) {
-            preview.stop()
-            return
-        }
-        soundID = id
-        guard let url = SoundFiles.previewURL(for: id, customSounds: model.customSounds) else {
-            preview.stop()
-            return
-        }
-        preview.play(id: id, url: url)
     }
 }
 
