@@ -5,6 +5,18 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
+          "Deleting an alarm you sent also removes it on their phone. Tap a sent alarm to edit it. A group edit updates everyone, and a paused or missing connection is named."
+        ],
+        "pl": [
+          "Usunięcie wysłanego alarmu usuwa go też u tej osoby. Dotknij wysłany alarm, aby go zmienić. Zmiana grupy dotyczy wszystkich, a wstrzymane lub zerwane połączenie jest nazwane."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "changes": {
+        "en": [
           "A group's Set alarm tile is the same size as the contact tiles, in the left column."
         ],
         "pl": [
