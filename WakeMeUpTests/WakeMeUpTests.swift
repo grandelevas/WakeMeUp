@@ -1850,6 +1850,68 @@ final class MutualInviteTests: XCTestCase {
         XCTAssertNil(grant.wakeReports)
     }
 
+    func testAnExistingVideoRecordIsUpdatedAndTheConflictIsHidden() throws {
+        let zone = CKRecordZone.ID(zoneName: "WakeMeUp", ownerName: CKCurrentUserDefaultName)
+        let name = "video-46FF5333-2F8C-4879-BE34-3238A08D2A7B"
+        let id = CKRecord.ID(recordName: name, zoneID: zone)
+        let server = CKRecord(recordType: VideoAssetField.recordType, recordID: id)
+        server["grantJSON"] = "keep" as NSString
+        let chosen = ExistingRecordSave.record(existing: server, recordType: VideoAssetField.recordType, recordID: id)
+        XCTAssertTrue(chosen === server)
+        let fresh = ExistingRecordSave.record(existing: nil, recordType: VideoAssetField.recordType, recordID: id)
+        XCTAssertNil(fresh.recordChangeTag)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        let replacement = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mov")
+        let voiceFile = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).m4a")
+        try Data([0x00, 0x01]).write(to: file)
+        try Data([0x02]).write(to: replacement)
+        try Data([0x03]).write(to: voiceFile)
+        let parent = CKRecord.ID(recordName: "grant-1", zoneID: zone)
+        ExistingRecordSave.apply(assetKey: VideoAssetField.key, asset: CKAsset(fileURL: file), parent: parent, to: chosen)
+        XCTAssertNotNil(VideoAssetField.asset(from: chosen))
+        XCTAssertEqual(chosen["grantJSON"] as? NSString, "keep" as NSString)
+        XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
+        ExistingRecordSave.apply(
+            assetKey: VideoAssetField.key,
+            asset: CKAsset(fileURL: replacement),
+            parent: CKRecord.ID(recordName: "other", zoneID: zone),
+            to: chosen
+        )
+        XCTAssertEqual(chosen.parent?.recordID.recordName, parent.recordName)
+        let conflict = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+        XCTAssertTrue(ExistingRecordSave.isConflict(conflict))
+        XCTAssertFalse(ExistingRecordSave.shouldSurface(conflict))
+        XCTAssertTrue(ExistingRecordSave.serverRecord(in: conflict) === server)
+        XCTAssertNil(CloudKitErrorText.alertMessage(for: conflict, context: .sendingAlarm))
+        XCTAssertNil(CloudKitErrorText.alertMessage(for: conflict, context: .creatingInvite))
+        XCTAssertNil(CloudKitErrorText.userFacingDetail(for: conflict))
+        XCTAssertNotNil(CloudKitErrorText.alertMessage(for: CKError(.networkUnavailable), context: .sendingAlarm))
+        let partial = CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [id: conflict]])
+        XCTAssertTrue(ExistingRecordSave.isConflict(partial))
+        XCTAssertTrue(ExistingRecordSave.serverRecord(in: partial) === server)
+        XCTAssertEqual(ExistingRecordSave.policy, .changedKeys)
+        XCTAssertTrue(GrantConflictRetry.shouldRetry(attempt: 1))
+        XCTAssertTrue(GrantConflictRetry.shouldRetry(attempt: 2))
+        XCTAssertFalse(GrantConflictRetry.shouldRetry(attempt: GrantConflictRetry.limit))
+        let voice = ExistingRecordSave.record(
+            existing: nil,
+            recordType: VoiceAssetField.recordType,
+            recordID: CKRecord.ID(recordName: "voice-1", zoneID: zone)
+        )
+        ExistingRecordSave.apply(assetKey: VoiceAssetField.key, asset: CKAsset(fileURL: voiceFile), parent: nil, to: voice)
+        XCTAssertNotNil(VoiceAssetField.asset(from: voice))
+        XCTAssertEqual(voice.recordType, VideoAssetField.recordType)
+        let client = CKRecord(recordType: "WMRoot", recordID: CKRecord.ID(recordName: "grant-1", zoneID: zone))
+        client["commandsJSON"] = "[{}]" as NSString
+        let grantServer = CKRecord(recordType: "WMRoot", recordID: client.recordID)
+        grantServer["commandsJSON"] = "[]" as NSString
+        ExistingRecordSave.copyChangedKeys(from: client, to: grantServer)
+        XCTAssertEqual(grantServer["commandsJSON"] as? NSString, "[{}]" as NSString)
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(at: replacement)
+        try? FileManager.default.removeItem(at: voiceFile)
+    }
+
     func testZoneNotFoundIsRecognizedAndAnExistingZoneIsNot() {
         XCTAssertTrue(CloudKitZoneFailure.isZoneNotFound(CKError(.zoneNotFound)))
         XCTAssertFalse(CloudKitZoneFailure.isZoneNotFound(CKError(.serverRecordChanged)))
@@ -2598,6 +2660,56 @@ final class EditingUXTests: XCTestCase {
         let resumed = GrantRefreshMerge.merging(newer, with: grant)
         XCTAssertEqual(resumed.collaborationPaused, false)
         XCTAssertEqual(resumed.collaborationPausedBy, friend.id)
+    }
+
+    func testPauseBlocksOnlyNewAlarms() {
+        let existing = UUID()
+        let fresh = UUID()
+        let onPhone: Set<UUID> = [existing]
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: existing, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .cancel, alarmID: existing, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .setEnabled, alarmID: existing, paused: true, alreadyOnPhone: []))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: fresh, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: nil, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .triggerNow, alarmID: fresh, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: fresh, paused: false, alreadyOnPhone: []))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .triggerNow, alarmID: fresh, paused: false, alreadyOnPhone: []))
+    }
+
+    func testDeliveryStatusAndPendingRetry() {
+        let commandID = UUID()
+        XCTAssertNil(SentDelivery.status(latest: nil, acknowledged: nil))
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: nil), .waiting)
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: UUID()), .waiting)
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: commandID), .delivered)
+        let command = RemoteAlarmCommand(
+            id: commandID,
+            grantID: UUID(),
+            senderID: UUID(),
+            recipientID: UUID(),
+            action: .cancel,
+            createdAt: .now,
+            alarm: nil,
+            alarmID: UUID(),
+            enabled: nil
+        )
+        let queued = PendingDelivery.enqueue(command, into: [])
+        XCTAssertEqual(PendingDelivery.enqueue(command, into: queued), queued)
+        XCTAssertTrue(PendingDelivery.removing(commandID, from: queued).isEmpty)
+        XCTAssertEqual(SilentPushSubscription.privateID, "wakemeup-private-db")
+        XCTAssertEqual(SilentPushSubscription.sharedID, "wakemeup-shared-db")
+        XCTAssertTrue(SilentPushSubscription.sendsContentAvailable)
+    }
+
+    func testDeliveredCommandIDsDecodeWhenMissing() throws {
+        let me = Participant(id: UUID(), displayName: "Mateusz")
+        let grant = share(owner: me, grantee: nil)
+        let data = try JSONEncoder().encode(grant)
+        var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        object.removeValue(forKey: "deliveredCommandIDs")
+        let stripped = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(ShareGrant.self, from: stripped)
+        XCTAssertNil(decoded.deliveredCommandIDs)
     }
 
     func testGrantWithoutPauseFieldsStillDecodes() throws {

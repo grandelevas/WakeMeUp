@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import Network
 import Observation
 import UIKit
 import UserNotifications
@@ -99,6 +100,7 @@ final class AppModel {
     )
     private var started = false
     private var refreshing = false
+    private var pathMonitor: NWPathMonitor?
     private var acceptingReturn = false
     /// Grants whose commands already on the server must not become alarms.
     private var grantsToSeal: Set<UUID> = []
@@ -248,12 +250,28 @@ final class AppModel {
             presentResolved(handoff.alarmID)
             await UIApplication.shared.open(handoff.songURL)
         }
+        watchConnectivity()
         Task { await refreshRemote() }
         Task { await cloudKit?.ensureSilentSubscription() }
         Task { await publishDueWakeReports() }
         await coordinator.observeAlerting { [weak self] ids, countingDown in
             self?.applyAlerting(ids, countingDown: countingDown)
         }
+    }
+
+    /// A write that failed offline is sent again as soon as the path is usable.
+    private func watchConnectivity() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in
+                guard let self, !self.snapshot.pendingOutbox.isEmpty else { return }
+                await self.refreshRemote()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "wakemeup.connectivity"))
     }
 
     /// Reads AlarmKit again after the app returns from the background.
@@ -873,6 +891,8 @@ final class AppModel {
                 sealExisting: sealExisting
             )
             applied.append(contentsOf: decision.seal)
+            let alreadyOnPhone = Set(library.alarms.map(\.id))
+            var acknowledged: [UUID] = []
             var newSounds: [CustomSound] = []
             for command in decision.apply {
                 var command = command
@@ -885,9 +905,17 @@ final class AppModel {
                 if let index = grantsNow.firstIndex(where: { $0.id == updated.id }) {
                     grantsNow[index] = updated
                 }
-                if command.action != .cancel,
-                   CollaborationPause.isPaused(profileID: mine, otherID: command.senderID, grants: grantsNow) {
-                    applied.append(command.id)
+                let paused = CollaborationPause.isPaused(profileID: mine, otherID: command.senderID, grants: grantsNow)
+                if !CollaborationPause.shouldApply(
+                    action: command.action,
+                    alarmID: command.alarm?.id ?? command.alarmID,
+                    paused: paused,
+                    alreadyOnPhone: alreadyOnPhone
+                ) {
+                    // A "wake now" must not fire after the pause ends. A scheduled alarm waits.
+                    if command.action == .triggerNow {
+                        applied.append(command.id)
+                    }
                     continue
                 }
                 if updated.state == .active {
@@ -922,10 +950,27 @@ final class AppModel {
                     if (command.action == .upsert || command.action == .triggerNow), let alarm = command.alarm {
                         notices.append(RemoteAlarmNotice.text(sender: PersonName.senderName(grant: updated), schedule: alarm.schedule))
                     }
-                    try? RemoteCommandApplier.apply(command: command, grant: updated, library: &library)
+                    do {
+                        try RemoteCommandApplier.apply(command: command, grant: updated, library: &library)
+                        acknowledged.append(command.id)
+                    } catch {
+                        // A rejected command is still remembered so it is not applied again.
+                    }
                 }
                 applied.append(command.id)
             }
+            if !acknowledged.isEmpty {
+                do {
+                    try await cloudKit.acknowledge(acknowledged, on: updated, asOwner: asOwner)
+                } catch {
+                    let retry = Set(acknowledged)
+                    applied.removeAll { id in
+                        guard retry.contains(id) else { return false }
+                        return commands.first { $0.id == id }?.action != .triggerNow
+                    }
+                }
+            }
+            let acked = Set(updated.deliveredCommandIDs ?? [])
             let wakeChanges = asOwner
                 ? WakeStatusApply.changes(reports: updated.wakeReports ?? [], sent: snapshot.sentAlarms) { report in
                     if updated.grantee?.id == report.reporterID, let label = PersonName.nonempty(updated.inviteeName) {
@@ -950,10 +995,36 @@ final class AppModel {
                 for sound in newSounds where !$0.customSounds.contains(where: { $0.id == sound.id }) {
                     $0.customSounds.append(sound)
                 }
+                for index in $0.sentAlarms.indices {
+                    guard let latest = $0.sentAlarms[index].latestCommandID, acked.contains(latest) else { continue }
+                    $0.sentAlarms[index].acknowledgedCommandID = latest
+                }
             }
         }
         await reschedule(requestAccess: false)
+        await flushPendingCommands()
+        await cloudKit.ensureDatabaseSubscriptions()
         await acceptReturnInvitesIfNeeded()
+        RemoteRefresh.schedule()
+    }
+
+    private func flushPendingCommands() async {
+        guard let cloudKit else { return }
+        var remaining: [RemoteAlarmCommand] = []
+        for command in snapshot.pendingOutbox {
+            guard let grant = snapshot.permissions.grant(id: command.grantID) else { continue }
+            let writingAsOwner = grant.owner.id == snapshot.profile.id
+            do {
+                try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
+            } catch {
+                let kind = ShareFailureKind.classify(error)
+                if kind == .network || kind == .timedOut {
+                    remaining.append(command)
+                }
+            }
+        }
+        let kept = remaining
+        update { $0.pendingOutbox = kept }
     }
 
     private func createMissingReturnShares() async {
@@ -972,6 +1043,7 @@ final class AppModel {
     }
 
     func reportCloud(_ error: Error) {
+        guard ExistingRecordSave.shouldSurface(error) else { return }
         let summary: String
         switch ShareFailureKind.classify(error) {
         case .shareLinkGone:
@@ -1076,11 +1148,11 @@ final class AppModel {
         guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
         let writingAsOwner = grant.owner.id == snapshot.profile.id
         guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return }
-        if grant.collaborationPaused == true {
-            return
-        }
-        if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
-            return
+        if replacingCommandID == nil {
+            if grant.collaborationPaused == true { return }
+            if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
+                return
+            }
         }
         var alarm = prepared ?? Alarm(
             id: UUID(),
@@ -1119,7 +1191,7 @@ final class AppModel {
                     try await cloudKit.saveVoice(file: voiceFile, recordName: attemptedVoice, grant: grant, asOwner: writingAsOwner)
                     uploaded = true
                 } catch {
-                    voiceDetail = CloudKitErrorText.detail(for: error)
+                    voiceDetail = CloudKitErrorText.userFacingDetail(for: error) ?? ""
                 }
             }
             let payload = OutgoingVoice.payload(soundID: alarm.soundID, voiceName: attemptedVoice, uploaded: uploaded)
@@ -1139,7 +1211,7 @@ final class AppModel {
                 try await cloudKit.saveVideo(file: videoFile, recordName: videoID, grant: grant, asOwner: writingAsOwner)
                 uploaded = true
             } catch {
-                videoDetail = CloudKitErrorText.detail(for: error)
+                videoDetail = CloudKitErrorText.userFacingDetail(for: error) ?? ""
             }
             let payload = OutgoingVideo.payload(recordName: videoID, uploaded: uploaded)
             videoName = payload.recordName
@@ -1178,34 +1250,34 @@ final class AppModel {
                 statusNoticeTitle = String(localized: "sharing.wakeNow")
                 statusNotice = String(localized: "sharing.wakeNow.soon")
             }
-            if let replacingCommandID {
-                update { snapshot in
-                    guard let index = snapshot.sentAlarms.firstIndex(where: { $0.commandID == replacingCommandID }) else { return }
-                    snapshot.sentAlarms[index] = SentAlarmEdit.replacing(snapshot.sentAlarms[index], with: alarm)
-                }
-            } else if !immediately {
-                let sent = SentAlarm(
-                    alarm: alarm,
-                    recipientID: recipientID,
-                    recipientName: PersonName.listLabel(
-                        for: grant,
-                        profileID: snapshot.profile.id,
-                        grants: snapshot.permissions.grants,
-                        generic: grant.owner.displayName
-                    ),
-                    sentAt: command.createdAt,
-                    commandID: command.id,
-                    friendGroupID: friendGroup?.id,
-                    friendGroupName: friendGroup?.name
-                )
-                update {
-                    if let installed { $0.customSounds.append(installed) }
-                    $0.sentAlarms.append(sent)
-                }
-            }
+            rememberOutgoing(
+                command: command,
+                alarm: alarm,
+                grant: grant,
+                recipientID: recipientID,
+                friendGroup: friendGroup,
+                replacingCommandID: replacingCommandID,
+                immediately: immediately,
+                installed: installed,
+                queued: false
+            )
         } catch {
-            unreachableGrantIDs.insert(grantID)
             let kind = ShareFailureKind.classify(error)
+            if kind == .network || kind == .timedOut {
+                rememberOutgoing(
+                    command: command,
+                    alarm: alarm,
+                    grant: grant,
+                    recipientID: recipientID,
+                    friendGroup: friendGroup,
+                    replacingCommandID: replacingCommandID,
+                    immediately: immediately,
+                    installed: installed,
+                    queued: true
+                )
+                return
+            }
+            unreachableGrantIDs.insert(grantID)
             if kind == .shareLinkGone {
                 update { $0.permissions.grants.removeAll { $0.id == grantID } }
                 report(summary: String(localized: "sharing.connection.gone"), detail: CloudKitErrorText.detail(for: error))
@@ -1217,19 +1289,10 @@ final class AppModel {
 
     func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
         let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
-        var paused: [String] = []
         var missing: [String] = []
         for sent in targets {
             guard let grant = grantForRecipient(sent.recipientID) else {
                 missing.append(sent.recipientName)
-                continue
-            }
-            if CollaborationPause.isPaused(
-                profileID: snapshot.profile.id,
-                otherID: sent.recipientID,
-                grants: snapshot.permissions.grants
-            ) {
-                paused.append(sent.recipientName)
                 continue
             }
             let voice = voiceFile(for: alarm.soundID)
@@ -1242,9 +1305,6 @@ final class AppModel {
             )
         }
         var lines: [String] = []
-        if !paused.isEmpty {
-            lines.append(String(format: String(localized: "sharing.sent.paused"), paused.joined(separator: ", ")))
-        }
         if !missing.isEmpty {
             lines.append(String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", ")))
         }
@@ -1261,6 +1321,62 @@ final class AppModel {
             let theirs = grant.owner.id == recipientID && grant.grantee?.id == senderID
             let mine = grant.owner.id == senderID && grant.grantee?.id == recipientID
             return theirs || mine
+        }
+    }
+
+    private func rememberOutgoing(
+        command: RemoteAlarmCommand,
+        alarm: Alarm,
+        grant: ShareGrant,
+        recipientID: UUID,
+        friendGroup: FriendGroup?,
+        replacingCommandID: UUID?,
+        immediately: Bool,
+        installed: CustomSound?,
+        queued: Bool
+    ) {
+        if let replacingCommandID {
+            update { snapshot in
+                guard let index = snapshot.sentAlarms.firstIndex(where: { $0.commandID == replacingCommandID }) else { return }
+                var row = SentAlarmEdit.replacing(snapshot.sentAlarms[index], with: alarm)
+                row.latestCommandID = command.id
+                row.acknowledgedCommandID = nil
+                snapshot.sentAlarms[index] = row
+                snapshot.pendingOutbox = queued
+                    ? PendingDelivery.enqueue(command, into: snapshot.pendingOutbox)
+                    : PendingDelivery.removing(command.id, from: snapshot.pendingOutbox)
+            }
+            return
+        }
+        guard !immediately else {
+            if queued {
+                update { $0.pendingOutbox = PendingDelivery.enqueue(command, into: $0.pendingOutbox) }
+            }
+            return
+        }
+        let sent = SentAlarm(
+            alarm: alarm,
+            recipientID: recipientID,
+            recipientName: PersonName.listLabel(
+                for: grant,
+                profileID: snapshot.profile.id,
+                grants: snapshot.permissions.grants,
+                generic: grant.owner.displayName
+            ),
+            sentAt: command.createdAt,
+            commandID: command.id,
+            friendGroupID: friendGroup?.id,
+            friendGroupName: friendGroup?.name,
+            latestCommandID: command.id
+        )
+        update { snapshot in
+            if let installed { snapshot.customSounds.append(installed) }
+            if !snapshot.sentAlarms.contains(where: { $0.commandID == sent.commandID }) {
+                snapshot.sentAlarms.append(sent)
+            }
+            snapshot.pendingOutbox = queued
+                ? PendingDelivery.enqueue(command, into: snapshot.pendingOutbox)
+                : PendingDelivery.removing(command.id, from: snapshot.pendingOutbox)
         }
     }
 
@@ -1298,6 +1414,11 @@ final class AppModel {
             }
             try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
         } catch {
+            let kind = ShareFailureKind.classify(error)
+            if kind == .network || kind == .timedOut {
+                update { $0.pendingOutbox = PendingDelivery.enqueue(command, into: $0.pendingOutbox) }
+                return
+            }
             unreachableGrantIDs.insert(grant.id)
             reportCloud(error)
         }

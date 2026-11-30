@@ -760,6 +760,12 @@ private struct SentAlarmRow: View {
             Text(String(format: String(localized: "alarms.forRecipient"), sent.recipientName))
                 .font(.caption)
                 .foregroundStyle(appAccent)
+            if let delivery = SentDelivery.status(latest: sent.latestCommandID, acknowledged: sent.acknowledgedCommandID) {
+                Text(String(localized: delivery == .delivered ? "sharing.delivery.delivered" : "sharing.delivery.waiting"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("sent-delivery-\(sent.commandID.uuidString)")
+            }
             if let status = sent.wakeStatus {
                 Text(wakeStatusText(status, at: sent.wakeStatusAt))
                     .font(.caption)

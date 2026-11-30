@@ -28,10 +28,22 @@ enum CloudKitErrorText {
         case .backgroundSync:
             return nil
         case .creatingInvite:
+            guard shouldSurface(error) else { return nil }
             return message(for: error)
         case .sendingAlarm:
+            guard shouldSurface(error) else { return nil }
             return "\(String(localized: "sharing.reachError"))\n\(detail(for: error))"
         }
+    }
+
+    /// Nil when the failure is "this record name already exists". Callers update the server copy instead.
+    static func userFacingDetail(for error: Error) -> String? {
+        guard shouldSurface(error) else { return nil }
+        return detail(for: error)
+    }
+
+    private static func shouldSurface(_ error: Error) -> Bool {
+        ExistingRecordSave.shouldSurface(error)
     }
 
     static func detail(for error: Error) -> String {
@@ -240,6 +252,61 @@ enum ContactConnectionNote: Equatable {
     }
 }
 
+enum ExistingRecordSave {
+    /// Writes the keys this save changed. A new `CKRecord` has no change tag, so the default
+    /// "insert" save is rejected when that name is already on the server (`CKError` 14).
+    static let policy: CKModifyRecordsOperation.RecordSavePolicy = .changedKeys
+
+    static func record(existing: CKRecord?, recordType: String, recordID: CKRecord.ID) -> CKRecord {
+        existing ?? CKRecord(recordType: recordType, recordID: recordID)
+    }
+
+    static func apply(assetKey: String, asset: CKAsset, parent: CKRecord.ID?, to record: CKRecord) {
+        record[assetKey] = asset
+        if record.parent == nil, let parent {
+            record.parent = CKRecord.Reference(recordID: parent, action: .none)
+        }
+    }
+
+    static func copyChangedKeys(from client: CKRecord, to server: CKRecord) {
+        for key in client.changedKeys() {
+            server[key] = client[key]
+        }
+    }
+
+    static func serverRecord(in error: Error) -> CKRecord? {
+        guard let cloud = error as? CKError else { return nil }
+        if let record = cloud.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord {
+            return record
+        }
+        guard cloud.code == .partialFailure, let partial = cloud.partialErrorsByItemID else { return nil }
+        for item in partial.values {
+            if let record = serverRecord(in: item) { return record }
+        }
+        return nil
+    }
+
+    static func isConflict(_ error: Error) -> Bool {
+        guard let cloud = error as? CKError else { return false }
+        if cloud.code == .serverRecordChanged { return true }
+        guard cloud.code == .partialFailure, let partial = cloud.partialErrorsByItemID else { return false }
+        return partial.values.contains { isConflict($0) }
+    }
+
+    /// The record is already stored. Saving onto the server copy fixes it, so the alert is not shown.
+    static func shouldSurface(_ error: Error) -> Bool {
+        !isConflict(error)
+    }
+}
+
+enum GrantConflictRetry {
+    static let limit = 3
+
+    static func shouldRetry(attempt: Int) -> Bool {
+        attempt < limit
+    }
+}
+
 enum GrantRecordRecovery {
     /// A missing zone or a missing grant means invite creation should create them, not surface the fetch error.
     /// A zone the user deleted is not created again.
@@ -315,6 +382,7 @@ final class CloudKitSharingClient {
     }
 
     func ensureSilentSubscription() async {
+        await ensureDatabaseSubscriptions()
         do {
             try await requireAccount()
             let zoneID = try await ensurePrivateZone()
@@ -537,34 +605,14 @@ final class CloudKitSharingClient {
         if database.databaseScope != .private {
             rootID = await resolvedSharedID(proposed: rootID)
         }
-        let voice = CKRecord(recordType: VoiceAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: rootID.zoneID))
-        VoiceAssetField.assign(CKAsset(fileURL: file), on: voice)
-        voice.parent = CKRecord.Reference(recordID: rootID, action: .none)
-        do {
-            _ = try await database.save(voice)
-        } catch {
-            if database.databaseScope != .private,
-               CloudKitZoneFailure.isZoneNotFound(error),
-               let url = inviteURL(for: grant) {
-                let root = try await reopenShare(url)
-                let rebuilt = CKRecord(recordType: VoiceAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: root.zoneID))
-                VoiceAssetField.assign(CKAsset(fileURL: file), on: rebuilt)
-                rebuilt.parent = CKRecord.Reference(recordID: root, action: .none)
-                _ = try await database.save(rebuilt)
-                return
-            }
-            guard database.databaseScope == .private, PrivateZonePolicy.shouldCreate(after: error) else { throw error }
-            _ = try await ensurePrivateZone(resetCache: true)
-            let zoneID = ShareRecordAddress.zoneID(
-                zoneName: PrivateCloudZone.name,
-                storedOwnerName: nil,
-                database: .privateDatabase
-            )
-            let rebuilt = CKRecord(recordType: VoiceAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: zoneID))
-            VoiceAssetField.assign(CKAsset(fileURL: file), on: rebuilt)
-            rebuilt.parent = CKRecord.Reference(recordID: CKRecord.ID(recordName: rootID.recordName, zoneID: zoneID), action: .none)
-            _ = try await database.save(rebuilt)
-        }
+        try await saveMedia(
+            file: file,
+            recordName: recordName,
+            assetKey: VoiceAssetField.key,
+            rootID: rootID,
+            database: database,
+            grant: grant
+        )
     }
 
     /// Saves a video message on a `WMVoice` record, field `Video` (Asset). Record names start with `video-`.
@@ -578,20 +626,34 @@ final class CloudKitSharingClient {
         if database.databaseScope != .private {
             rootID = await resolvedSharedID(proposed: rootID)
         }
-        let video = CKRecord(recordType: VideoAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: rootID.zoneID))
-        VideoAssetField.assign(CKAsset(fileURL: file), on: video)
-        video.parent = CKRecord.Reference(recordID: rootID, action: .none)
+        try await saveMedia(
+            file: file,
+            recordName: recordName,
+            assetKey: VideoAssetField.key,
+            rootID: rootID,
+            database: database,
+            grant: grant
+        )
+    }
+
+    /// Inserts a media record, or updates the one already stored under this name.
+    private func saveMedia(
+        file: URL,
+        recordName: String,
+        assetKey: String,
+        rootID: CKRecord.ID,
+        database: CKDatabase,
+        grant: ShareGrant
+    ) async throws {
         do {
-            _ = try await database.save(video)
+            try await upsertMedia(file: file, recordName: recordName, assetKey: assetKey, rootID: rootID, database: database)
         } catch {
+            if ExistingRecordSave.isConflict(error) { return }
             if database.databaseScope != .private,
                CloudKitZoneFailure.isZoneNotFound(error),
                let url = inviteURL(for: grant) {
                 let root = try await reopenShare(url)
-                let rebuilt = CKRecord(recordType: VideoAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: root.zoneID))
-                VideoAssetField.assign(CKAsset(fileURL: file), on: rebuilt)
-                rebuilt.parent = CKRecord.Reference(recordID: root, action: .none)
-                _ = try await database.save(rebuilt)
+                try await upsertMedia(file: file, recordName: recordName, assetKey: assetKey, rootID: root, database: database)
                 return
             }
             guard database.databaseScope == .private, PrivateZonePolicy.shouldCreate(after: error) else { throw error }
@@ -601,10 +663,64 @@ final class CloudKitSharingClient {
                 storedOwnerName: nil,
                 database: .privateDatabase
             )
-            let rebuilt = CKRecord(recordType: VideoAssetField.recordType, recordID: CKRecord.ID(recordName: recordName, zoneID: zoneID))
-            VideoAssetField.assign(CKAsset(fileURL: file), on: rebuilt)
-            rebuilt.parent = CKRecord.Reference(recordID: CKRecord.ID(recordName: rootID.recordName, zoneID: zoneID), action: .none)
-            _ = try await database.save(rebuilt)
+            let root = CKRecord.ID(recordName: rootID.recordName, zoneID: zoneID)
+            try await upsertMedia(file: file, recordName: recordName, assetKey: assetKey, rootID: root, database: database)
+        }
+    }
+
+    private func upsertMedia(
+        file: URL,
+        recordName: String,
+        assetKey: String,
+        rootID: CKRecord.ID,
+        database: CKDatabase
+    ) async throws {
+        let recordID = CKRecord.ID(recordName: recordName, zoneID: rootID.zoneID)
+        let existing: CKRecord?
+        do {
+            existing = try await database.record(for: recordID)
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) {
+                existing = nil
+            } else {
+                throw error
+            }
+        }
+        let record = ExistingRecordSave.record(
+            existing: existing,
+            recordType: VoiceAssetField.recordType,
+            recordID: recordID
+        )
+        let asset = CKAsset(fileURL: file)
+        ExistingRecordSave.apply(assetKey: assetKey, asset: asset, parent: rootID, to: record)
+        do {
+            try await commit(record, in: database)
+        } catch {
+            guard ExistingRecordSave.isConflict(error) else { throw error }
+            var server = ExistingRecordSave.serverRecord(in: error)
+            if server == nil {
+                server = try? await database.record(for: recordID)
+            }
+            guard let server else { return }
+            ExistingRecordSave.apply(assetKey: assetKey, asset: asset, parent: rootID, to: server)
+            do {
+                try await commit(server, in: database)
+            } catch {
+                if ExistingRecordSave.isConflict(error) { return }
+                throw error
+            }
+        }
+    }
+
+    private func commit(_ record: CKRecord, in database: CKDatabase) async throws {
+        let (results, _) = try await database.modifyRecords(
+            saving: [record],
+            deleting: [],
+            savePolicy: ExistingRecordSave.policy,
+            atomically: true
+        )
+        for result in results.values {
+            if case let .failure(error) = result { throw error }
         }
     }
 
@@ -664,6 +780,38 @@ final class CloudKitSharingClient {
         }
     }
 
+    /// One silent subscription for each database. A zone subscription only covered the last zone saved.
+    func ensureDatabaseSubscriptions() async {
+        await ensureDatabaseSubscription(SilentPushSubscription.privateID, in: container.privateCloudDatabase)
+        await ensureDatabaseSubscription(SilentPushSubscription.sharedID, in: container.sharedCloudDatabase)
+    }
+
+    private func ensureDatabaseSubscription(_ id: String, in database: CKDatabase) async {
+        if (try? await database.subscription(for: id)) != nil {
+            return
+        }
+        let subscription = CKDatabaseSubscription(subscriptionID: id)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = SilentPushSubscription.sendsContentAvailable
+        subscription.notificationInfo = info
+        do {
+            _ = try await database.save(subscription)
+        } catch {
+            cloudLog.error("database subscription \(id, privacy: .public) \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func acknowledge(_ commandIDs: [UUID], on grant: ShareGrant, asOwner: Bool) async throws {
+        guard !commandIDs.isEmpty else { return }
+        try await requireAccount()
+        let database = asOwner ? container.privateCloudDatabase : container.sharedCloudDatabase
+        try await mutate(grant: grant, database: database, alter: { stored in
+            var ids = Set(stored.deliveredCommandIDs ?? [])
+            ids.formUnion(commandIDs)
+            stored.deliveredCommandIDs = Array(ids)
+        }, change: { $0 })
+    }
+
     /// Silent subscription. A visible alert here fires for every zone write, including an invite being accepted.
     private func subscribe(zoneID: CKRecordZone.ID) async throws {
         let subscription = CKRecordZoneSubscription(zoneID: zoneID, subscriptionID: "wakemeup-zone")
@@ -695,7 +843,7 @@ final class CloudKitSharingClient {
             do {
                 try await save(stored, commands: commands, database: database, record: root)
                 return
-            } catch let error as CKError where error.code == .serverRecordChanged && attempt < 3 {
+            } catch let error where ExistingRecordSave.isConflict(error) && GrantConflictRetry.shouldRetry(attempt: attempt) {
                 continue
             }
         }
@@ -952,18 +1100,29 @@ final class CloudKitSharingClient {
     ) async throws {
         write(grant, commands: commands, to: record)
         if database.databaseScope != .private {
-            _ = try await database.save(record)
+            try await commitGrant(record, database: database)
             return
         }
         _ = try await ensurePrivateZone()
         let zoneID = privateRecordZoneID()
         let prepared = record.recordID.zoneID == zoneID ? record : cloned(record, zoneID: zoneID)
         do {
-            _ = try await database.save(prepared)
+            try await commitGrant(prepared, database: database)
         } catch {
             guard PrivateZonePolicy.shouldCreate(after: error) else { throw error }
             _ = try await ensurePrivateZone(resetCache: true)
-            _ = try await database.save(cloned(prepared, zoneID: privateRecordZoneID()))
+            try await commitGrant(cloned(prepared, zoneID: privateRecordZoneID()), database: database)
+        }
+    }
+
+    /// Alarm commands live in `commandsJSON` on the grant. A conflict copies those keys onto the server record.
+    private func commitGrant(_ record: CKRecord, database: CKDatabase) async throws {
+        do {
+            try await commit(record, in: database)
+        } catch {
+            guard ExistingRecordSave.isConflict(error), let server = ExistingRecordSave.serverRecord(in: error) else { throw error }
+            ExistingRecordSave.copyChangedKeys(from: record, to: server)
+            try await commit(server, in: database)
         }
     }
 
