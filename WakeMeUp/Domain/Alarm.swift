@@ -359,7 +359,12 @@ enum BulkAlarmEdit {
         if patch.applyLabel {
             copy.label = patch.label.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        copy.firesOnceAt = days.isEmpty ? schedule.nextFireDate(from: now, calendar: calendar) : nil
+        if days.isEmpty {
+            let day = alarm.firesOnceAt ?? alarm.schedule.nextFireDate(from: now, calendar: calendar) ?? now
+            copy.firesOnceAt = AlarmFireMoment.combining(day: day, hour: hour, minute: minute, calendar: calendar)
+        } else {
+            copy.firesOnceAt = nil
+        }
         return copy
     }
 }
@@ -425,6 +430,8 @@ struct AlarmDraft: Equatable, Identifiable {
     var note: String
     var videoFileID: String?
     var countdownLead: TimeInterval?
+    /// Calendar day for a one-time alarm. Ignored when `repeatDays` is not empty.
+    var scheduledDay: Date
     var origin: AlarmOrigin
     var isNew: Bool
 
@@ -450,6 +457,7 @@ struct AlarmDraft: Equatable, Identifiable {
             note: "",
             videoFileID: nil,
             countdownLead: nil,
+            scheduledDay: calendar.startOfDay(for: now),
             origin: .local,
             isNew: true
         )
@@ -466,6 +474,13 @@ struct AlarmDraft: Equatable, Identifiable {
             hour = calendar.component(.hour, from: fireAt)
             minute = calendar.component(.minute, from: fireAt)
             repeatDays = []
+        }
+        if let once = alarm.firesOnceAt {
+            scheduledDay = once
+        } else if case let .oneShot(fireAt) = alarm.schedule {
+            scheduledDay = fireAt
+        } else {
+            scheduledDay = calendar.startOfDay(for: .now)
         }
         label = alarm.label
         soundID = alarm.soundID
@@ -496,6 +511,7 @@ struct AlarmDraft: Equatable, Identifiable {
         note: String,
         videoFileID: String? = nil,
         countdownLead: TimeInterval? = nil,
+        scheduledDay: Date = .now,
         origin: AlarmOrigin,
         isNew: Bool
     ) {
@@ -513,6 +529,7 @@ struct AlarmDraft: Equatable, Identifiable {
         self.note = note
         self.videoFileID = videoFileID
         self.countdownLead = countdownLead
+        self.scheduledDay = scheduledDay
         self.origin = origin
         self.isNew = isNew
     }
@@ -527,13 +544,17 @@ struct AlarmDraft: Equatable, Identifiable {
         songText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || parsedSong != nil
     }
 
-    func makeAlarm() -> Alarm? {
+    func makeAlarm(calendar: Calendar = .current) -> Alarm? {
         guard songIsValid else { return nil }
+        let days = Array(repeatDays).normalized()
         let schedule = AlarmSchedule.wallClock(
             hour: hour,
             minute: minute,
-            repeatDays: Array(repeatDays).normalized()
+            repeatDays: days
         )
+        let once = days.isEmpty
+            ? AlarmFireMoment.combining(day: scheduledDay, hour: hour, minute: minute, calendar: calendar)
+            : nil
         return Alarm(
             id: id,
             schedule: schedule,
@@ -545,9 +566,7 @@ struct AlarmDraft: Equatable, Identifiable {
             groupID: groupID,
             songLink: parsedSong,
             note: AlarmNote.cleaned(note),
-            firesOnceAt: repeatDays.isEmpty
-                ? schedule.nextFireDate(from: .now, calendar: .current)
-                : nil,
+            firesOnceAt: once,
             videoFileID: videoFileID,
             countdownLead: countdownLead,
             origin: origin,

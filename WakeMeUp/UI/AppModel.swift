@@ -63,6 +63,8 @@ final class AppModel {
     var playingVideoFileID: String?
     /// When set, saving the editor sends the alarm to this grant instead of storing it locally.
     var editorRecipientGrantID: UUID?
+    /// When set, saving the editor sends the alarm to every member of this friend group.
+    var editorFriendGroupID: UUID?
     /// When set, saving the editor updates this sent alarm instead of creating a local one.
     var editingSentCommandID: UUID?
     var ringingAlarmID: UUID?
@@ -288,12 +290,14 @@ final class AppModel {
 
     func addAlarm() {
         editorRecipientGrantID = nil
+        editorFriendGroupID = nil
         editingSentCommandID = nil
         editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
 
     func edit(_ alarm: Alarm) {
         editorRecipientGrantID = nil
+        editorFriendGroupID = nil
         editingSentCommandID = nil
         editor = AlarmDraft(alarm: alarm)
     }
@@ -301,18 +305,28 @@ final class AppModel {
     func closeEditor() {
         editor = nil
         editorRecipientGrantID = nil
+        editorFriendGroupID = nil
         editingSentCommandID = nil
     }
 
     func editSentAlarm(_ sent: SentAlarm) {
         editorRecipientGrantID = nil
+        editorFriendGroupID = nil
         editingSentCommandID = sent.commandID
         editor = AlarmDraft(alarm: sent.alarm)
     }
 
     func editAlarm(forContactGrant grantID: UUID) {
         editingSentCommandID = nil
+        editorFriendGroupID = nil
         editorRecipientGrantID = grantID
+        editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
+    }
+
+    func editAlarm(forFriendGroup groupID: UUID) {
+        editingSentCommandID = nil
+        editorRecipientGrantID = nil
+        editorFriendGroupID = groupID
         editor = .makeNew(snoozeMinutes: defaultSnoozeMinutes, soundID: soundForNewAlarm())
     }
 
@@ -360,12 +374,19 @@ final class AppModel {
             return
         }
         let recipient = editorRecipientGrantID
+        let friendGroupID = editorFriendGroupID
         let sentCommandID = editingSentCommandID
         editor = nil
         editorRecipientGrantID = nil
+        editorFriendGroupID = nil
         editingSentCommandID = nil
         if let sentCommandID {
             Task { await updateSentAlarm(commandID: sentCommandID, to: alarm) }
+            return
+        }
+        if let friendGroupID {
+            let voice = voiceFile(for: alarm.soundID)
+            Task { await sendPreparedToFriendGroup(id: friendGroupID, alarm: alarm, voiceFile: voice) }
             return
         }
         if let recipient {
@@ -1107,6 +1128,34 @@ final class AppModel {
         update { $0.friendGroups.removeAll { $0.id == id } }
     }
 
+    func sendPreparedToFriendGroup(id: UUID, alarm: Alarm, voiceFile: URL?) async {
+        guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else {
+            report(summary: String(localized: "sharing.friendGroups.addFailed"))
+            return
+        }
+        let people = ContactRoster.contacts(profileID: snapshot.profile.id, grants: snapshot.permissions.grants)
+        var sent = 0
+        for member in group.memberIDs {
+            guard let contact = people.first(where: { $0.memberID == member }),
+                  let grantID = ContactActionPolicy.route(for: contact, grants: snapshot.permissions.grants)?.grantID else {
+                continue
+            }
+            var copy = alarm
+            copy.id = UUID()
+            await sendToPhone(
+                grantID: grantID,
+                immediately: false,
+                voiceFile: voiceFile,
+                friendGroup: group,
+                prepared: copy
+            )
+            sent += 1
+        }
+        if sent == 0 {
+            report(summary: String(localized: "sharing.friendGroups.sendFailed"))
+        }
+    }
+
     func sendToFriendGroup(id: UUID) async {
         guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else {
             report(summary: String(localized: "sharing.friendGroups.addFailed"))
@@ -1169,6 +1218,9 @@ final class AppModel {
             origin: .local,
             resumeWhenGroupEnables: nil
         )
+        // A group on this phone is not a group on theirs. The rest of the alarm, including the date, is sent as saved.
+        alarm.groupID = nil
+        alarm.resumeWhenGroupEnables = nil
         var voiceName: String?
         var installed: CustomSound?
         var voiceWarning: String?

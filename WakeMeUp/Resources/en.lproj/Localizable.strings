@@ -101,6 +101,7 @@
 "alarm.noneGroup" = "None";
 "alarm.off" = "Off";
 "alarm.groupOff" = "This group is off, so the alarm stays off until you turn the group on.";
+"alarm.date" = "Date";
 
 "repeat.never" = "Never";
 "repeat.everyDay" = "Every day";
@@ -175,6 +176,7 @@
 "sharing.wake.rowUp" = "Up (%@)";
 "sharing.sent.unchangedTitle" = "Not changed";
 "sharing.sent.paused" = "%@ paused waking, so this alarm was not changed on their phone.";
+"sharing.sent.again" = "Send again";
 "sharing.delivery.delivered" = "Delivered";
 "sharing.delivery.waiting" = "Waiting";
 "sharing.sent.missing" = "The connection with %@ is gone, so this alarm was not changed.";

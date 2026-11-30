@@ -2344,7 +2344,7 @@ final class ListHygieneTests: XCTestCase {
         XCTAssertEqual(result.alarms.first { $0.label == "Soon" }?.isEnabled, true)
         XCTAssertEqual(result.alarms.first { $0.label == "Daily" }?.isEnabled, true)
         XCTAssertEqual(result.sent.map(\.alarm.label), ["Past"])
-        XCTAssertEqual(result.sent.first?.alarm.isEnabled, false)
+        XCTAssertEqual(result.sent.first?.alarm.isEnabled, true)
         let ringing = OneTimeAlarmExpiry.partition(
             alarms: [once],
             sent: [],
@@ -2378,6 +2378,126 @@ final class ListHygieneTests: XCTestCase {
             now: now,
             hasRung: true
         ))
+    }
+
+    func testAReceivedOneTimeAlarmLeavesAndTheSentCopyStays() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let sender = UUID()
+        var received = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 6, minute: 0, repeatDays: []),
+            label: "From Akhi",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .remote(senderID: sender, senderName: "Akhi", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        received.firesOnceAt = now.addingTimeInterval(-10)
+        let stillWaiting = Alarm(
+            id: UUID(),
+            schedule: .oneShot(fireAt: now.addingTimeInterval(3600)),
+            label: "Later",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .remote(senderID: sender, senderName: "Akhi", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        let repeating = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: [.monday]),
+            label: "Weekly",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .remote(senderID: sender, senderName: "Akhi", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        let mine = Alarm(
+            id: UUID(),
+            schedule: .oneShot(fireAt: now.addingTimeInterval(-30)),
+            label: "Mine",
+            soundID: "classic",
+            snoozeEnabled: false,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let sent = SentAlarm(
+            alarm: received,
+            recipientID: UUID(),
+            recipientName: "Akhi",
+            sentAt: now.addingTimeInterval(-60),
+            commandID: UUID()
+        )
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let result = OneTimeAlarmExpiry.partition(
+            alarms: [received, stillWaiting, repeating, mine],
+            sent: [sent],
+            now: now,
+            calendar: calendar,
+            rungIDs: []
+        )
+        XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["Later", "Weekly", "Mine"]))
+        XCTAssertEqual(result.alarms.first { $0.label == "Mine" }?.isEnabled, false)
+        XCTAssertEqual(result.sent.count, 1)
+        XCTAssertEqual(result.sent.first?.alarm.isEnabled, true)
+        XCTAssertTrue(SentAlarmResend.isDue(sent, now: now))
+        let future = SentAlarm(
+            alarm: stillWaiting,
+            recipientID: UUID(),
+            recipientName: "Akhi",
+            sentAt: now,
+            commandID: UUID()
+        )
+        XCTAssertFalse(SentAlarmResend.isDue(future, now: now))
+        XCTAssertFalse(SentAlarmResend.isDue(
+            SentAlarm(alarm: repeating, recipientID: UUID(), recipientName: "Akhi", sentAt: now, commandID: UUID()),
+            now: now
+        ))
+    }
+
+    func testAOneTimeAlarmUsesTheChosenCalendarDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 18))!
+        var draft = AlarmDraft.makeNew(now: day, calendar: calendar, snoozeMinutes: 9, soundID: "bell")
+        draft.hour = 6
+        draft.minute = 30
+        draft.scheduledDay = day
+        draft.repeatDays = []
+        draft.label = "Friday"
+        let alarm = draft.makeAlarm(calendar: calendar)
+        let expected = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 6, minute: 30))
+        XCTAssertEqual(alarm?.firesOnceAt, expected)
+        XCTAssertEqual(alarm?.schedule.repeatDays, [])
+        XCTAssertEqual(AlarmSystemSchedule.fixedDate(for: alarm!), expected)
+        draft.repeatDays = [.friday]
+        let weekly = draft.makeAlarm(calendar: calendar)
+        XCTAssertNil(weekly?.firesOnceAt)
+        XCTAssertNil(AlarmSystemSchedule.fixedDate(for: weekly!))
+        let label = AlarmDateLabel.text(for: expected!, locale: Locale(identifier: "pl_PL"), calendar: calendar)
+        XCTAssertTrue(label.localizedCaseInsensitiveContains("4"))
+        XCTAssertTrue(label.localizedCaseInsensitiveContains("gru"))
+        let reopened = AlarmDraft(alarm: alarm!, calendar: calendar)
+        XCTAssertEqual(
+            AlarmFireMoment.combining(day: reopened.scheduledDay, hour: reopened.hour, minute: reopened.minute, calendar: calendar),
+            expected
+        )
     }
 
     func testFriendSectionsRememberWhenTheyAreCollapsed() {

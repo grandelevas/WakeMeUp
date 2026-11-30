@@ -37,6 +37,14 @@ struct AlarmEditorView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                if draft.repeatDays.isEmpty {
+                    Section("alarm.date") {
+                        DatePicker("alarm.date", selection: $draft.scheduledDay, displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .labelsHidden()
+                    }
+                }
+
                 Section("alarm.label") {
                     TextField("alarm.defaultLabel", text: $draft.label)
                 }
@@ -210,7 +218,17 @@ struct AlarmEditorView: View {
 
     private var repeatSummary: String {
         switch RepeatPatternClassifier.classify(Array(draft.repeatDays)) {
-        case .never: String(localized: "repeat.never")
+        case .never:
+            AlarmDateLabel.text(
+                for: AlarmFireMoment.combining(
+                    day: draft.scheduledDay,
+                    hour: draft.hour,
+                    minute: draft.minute,
+                    calendar: .current
+                ),
+                locale: .current,
+                calendar: .current
+            )
         case .everyDay: String(localized: "repeat.everyDay")
         case .weekdays: String(localized: "repeat.weekdays")
         case .weekends: String(localized: "repeat.weekends")

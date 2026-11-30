@@ -248,6 +248,9 @@ final class AlarmKitEngine {
     }
 
     private func systemSchedule(for alarm: Alarm) -> SystemAlarm.Schedule {
+        if let fixed = AlarmSystemSchedule.fixedDate(for: alarm) {
+            return .fixed(fixed)
+        }
         switch alarm.schedule {
         case let .wallClock(hour, minute, days):
             let weekdays = days.map(\.localeWeekday)
@@ -311,6 +314,13 @@ final class NotificationAlarmEngine {
             content.userInfo = ["song": song, "alarmID": alarm.id.uuidString]
         } else {
             content.userInfo = ["alarmID": alarm.id.uuidString]
+        }
+        if let fixed = AlarmSystemSchedule.fixedDate(for: alarm) {
+            let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fixed)
+            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+            let request = UNNotificationRequest(identifier: "\(alarm.id.uuidString).once", content: content, trigger: trigger)
+            try? await center.add(request)
+            return
         }
         switch alarm.schedule {
         case let .oneShot(fireAt):
