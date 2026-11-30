@@ -5,6 +5,18 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
+          "A group's Set alarm tile is the same size as the contact tiles, in the left column."
+        ],
+        "pl": [
+          "Kafelek Ustaw alarm przy grupie ma ten sam rozmiar co kafelki kontaktu i stoi w lewej kolumnie."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "changes": {
+        "en": [
           "Deleting a voice recording no longer starts the alarm preview. New alarms use the default sound from Settings. Adding someone to a group shows them at once, and a group is deleted by swiping left."
         ],
         "pl": [
