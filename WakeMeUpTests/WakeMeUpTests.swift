@@ -2600,6 +2600,56 @@ final class EditingUXTests: XCTestCase {
         XCTAssertEqual(resumed.collaborationPausedBy, friend.id)
     }
 
+    func testPauseBlocksOnlyNewAlarms() {
+        let existing = UUID()
+        let fresh = UUID()
+        let onPhone: Set<UUID> = [existing]
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: existing, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .cancel, alarmID: existing, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .setEnabled, alarmID: existing, paused: true, alreadyOnPhone: []))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: fresh, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: nil, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .triggerNow, alarmID: fresh, paused: true, alreadyOnPhone: onPhone))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: fresh, paused: false, alreadyOnPhone: []))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .triggerNow, alarmID: fresh, paused: false, alreadyOnPhone: []))
+    }
+
+    func testDeliveryStatusAndPendingRetry() {
+        let commandID = UUID()
+        XCTAssertNil(SentDelivery.status(latest: nil, acknowledged: nil))
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: nil), .waiting)
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: UUID()), .waiting)
+        XCTAssertEqual(SentDelivery.status(latest: commandID, acknowledged: commandID), .delivered)
+        let command = RemoteAlarmCommand(
+            id: commandID,
+            grantID: UUID(),
+            senderID: UUID(),
+            recipientID: UUID(),
+            action: .cancel,
+            createdAt: .now,
+            alarm: nil,
+            alarmID: UUID(),
+            enabled: nil
+        )
+        let queued = PendingDelivery.enqueue(command, into: [])
+        XCTAssertEqual(PendingDelivery.enqueue(command, into: queued), queued)
+        XCTAssertTrue(PendingDelivery.removing(commandID, from: queued).isEmpty)
+        XCTAssertEqual(SilentPushSubscription.privateID, "wakemeup-private-db")
+        XCTAssertEqual(SilentPushSubscription.sharedID, "wakemeup-shared-db")
+        XCTAssertTrue(SilentPushSubscription.sendsContentAvailable)
+    }
+
+    func testDeliveredCommandIDsDecodeWhenMissing() throws {
+        let me = Participant(id: UUID(), displayName: "Mateusz")
+        let grant = share(owner: me, grantee: nil)
+        let data = try JSONEncoder().encode(grant)
+        var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        object.removeValue(forKey: "deliveredCommandIDs")
+        let stripped = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try JSONDecoder().decode(ShareGrant.self, from: stripped)
+        XCTAssertNil(decoded.deliveredCommandIDs)
+    }
+
     func testGrantWithoutPauseFieldsStillDecodes() throws {
         let me = Participant(id: UUID(), displayName: "Mateusz")
         let grant = share(owner: me, grantee: nil)

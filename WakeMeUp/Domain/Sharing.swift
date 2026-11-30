@@ -37,6 +37,8 @@ struct ShareGrant: Codable, Equatable, Hashable, Identifiable {
     var collaborationPaused: Bool? = nil
     var collaborationPausedAt: Date? = nil
     var collaborationPausedBy: UUID? = nil
+    /// Command ids the other phone has applied. Stored in grantJSON, so it needs no new CloudKit field.
+    var deliveredCommandIDs: [UUID]? = nil
 
     func allows(sender: UUID, recipient: UUID) -> Bool {
         state == .active && grantee?.id == sender && owner.id == recipient
@@ -681,6 +683,25 @@ enum CollaborationPause {
         return grant.collaborationPaused == true
     }
 
+    /// A pause blocks a brand-new alarm. An edit or a cancel of an alarm already on the phone still applies.
+    static func shouldApply(
+        action: RemoteAction,
+        alarmID: UUID?,
+        paused: Bool,
+        alreadyOnPhone: Set<UUID>
+    ) -> Bool {
+        if !paused { return true }
+        switch action {
+        case .cancel, .setEnabled:
+            return true
+        case .triggerNow:
+            return false
+        case .upsert:
+            guard let alarmID else { return false }
+            return alreadyOnPhone.contains(alarmID)
+        }
+    }
+
     /// A friend's alarm stays in the list, but AlarmKit does not ring it while the contact is paused.
     static func suppressesRinging(_ alarm: Alarm, profileID: UUID, grants: [ShareGrant]) -> Bool {
         guard case let .remote(senderID, _, _) = alarm.origin else { return false }
@@ -773,6 +794,32 @@ struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
     var voiceRecordName: String? = nil
     /// Record name of the WMVoice record whose `Video` asset is this alarm's video message.
     var videoRecordName: String? = nil
+}
+
+enum SentDelivery: Equatable {
+    case waiting
+    case delivered
+
+    static func status(latest: UUID?, acknowledged: UUID?) -> SentDelivery? {
+        guard let latest else { return nil }
+        return latest == acknowledged ? .delivered : .waiting
+    }
+}
+
+enum PendingDelivery {
+    static func enqueue(_ command: RemoteAlarmCommand, into outbox: [RemoteAlarmCommand]) -> [RemoteAlarmCommand] {
+        outbox.contains(where: { $0.id == command.id }) ? outbox : outbox + [command]
+    }
+
+    static func removing(_ id: UUID, from outbox: [RemoteAlarmCommand]) -> [RemoteAlarmCommand] {
+        outbox.filter { $0.id != id }
+    }
+}
+
+enum SilentPushSubscription {
+    static let privateID = "wakemeup-private-db"
+    static let sharedID = "wakemeup-shared-db"
+    static let sendsContentAvailable = true
 }
 
 enum SentAlarmEdit {

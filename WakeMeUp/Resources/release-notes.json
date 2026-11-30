@@ -5,6 +5,18 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
+          "A change or a cancellation of an alarm you already sent still reaches the other phone while waking is paused. Each sent alarm shows Delivered or Waiting, and a waiting change is sent again when the connection returns."
+        ],
+        "pl": [
+          "Zmiana albo odwołanie alarmu, który już został wysłany, dociera także wtedy, gdy budzenie jest wstrzymane. Przy wysłanym alarmie widać Dostarczono albo Czeka na dostarczenie, a oczekująca zmiana wychodzi ponownie, gdy wraca połączenie."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "changes": {
+        "en": [
           "Deleting an alarm you sent also removes it on their phone. Tap a sent alarm to edit it. A group edit updates everyone, and a paused or missing connection is named."
         ],
         "pl": [

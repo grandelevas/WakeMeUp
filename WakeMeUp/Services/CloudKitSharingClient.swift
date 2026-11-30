@@ -315,6 +315,7 @@ final class CloudKitSharingClient {
     }
 
     func ensureSilentSubscription() async {
+        await ensureDatabaseSubscriptions()
         do {
             try await requireAccount()
             let zoneID = try await ensurePrivateZone()
@@ -662,6 +663,38 @@ final class CloudKitSharingClient {
         } catch {
             // The grant state is already saved. The next refresh tries again while it is active.
         }
+    }
+
+    /// One silent subscription for each database. A zone subscription only covered the last zone saved.
+    func ensureDatabaseSubscriptions() async {
+        await ensureDatabaseSubscription(SilentPushSubscription.privateID, in: container.privateCloudDatabase)
+        await ensureDatabaseSubscription(SilentPushSubscription.sharedID, in: container.sharedCloudDatabase)
+    }
+
+    private func ensureDatabaseSubscription(_ id: String, in database: CKDatabase) async {
+        if (try? await database.subscription(withID: id)) != nil {
+            return
+        }
+        let subscription = CKDatabaseSubscription(subscriptionID: id)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = SilentPushSubscription.sendsContentAvailable
+        subscription.notificationInfo = info
+        do {
+            _ = try await database.save(subscription)
+        } catch {
+            cloudLog.error("database subscription \(id, privacy: .public) \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    func acknowledge(_ commandIDs: [UUID], on grant: ShareGrant, asOwner: Bool) async throws {
+        guard !commandIDs.isEmpty else { return }
+        try await requireAccount()
+        let database = asOwner ? container.privateCloudDatabase : container.sharedCloudDatabase
+        try await mutate(grant: grant, database: database, alter: { stored in
+            var ids = Set(stored.deliveredCommandIDs ?? [])
+            ids.formUnion(commandIDs)
+            stored.deliveredCommandIDs = Array(ids)
+        }, change: { $0 })
     }
 
     /// Silent subscription. A visible alert here fires for every zone write, including an invite being accepted.

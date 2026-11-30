@@ -384,6 +384,10 @@ struct SentAlarm: Codable, Equatable, Identifiable {
     var wakeStatusAt: Date? = nil
     var friendGroupID: UUID? = nil
     var friendGroupName: String? = nil
+    /// The command most recently written for this row. Nil for alarms sent before delivery status existed.
+    var latestCommandID: UUID? = nil
+    /// Set when the other phone has applied `latestCommandID`.
+    var acknowledgedCommandID: UUID? = nil
 
     var id: UUID { commandID }
 }

@@ -175,6 +175,8 @@
 "sharing.wake.rowUp" = "Wstał(a) o %@";
 "sharing.sent.unchangedTitle" = "Bez zmian";
 "sharing.sent.paused" = "%@ wstrzymał(a) budzenie, więc alarm nie został zmieniony na tym telefonie.";
+"sharing.delivery.delivered" = "Dostarczono";
+"sharing.delivery.waiting" = "Czeka na dostarczenie";
 "sharing.sent.missing" = "Połączenie z %@ już nie działa, więc alarm nie został zmieniony.";
 "sharing.wake.rowAsleep" = "Jeszcze śpi";
 "sharing.yourName" = "Twoje imię";
