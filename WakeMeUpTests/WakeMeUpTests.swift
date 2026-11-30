@@ -1764,10 +1764,50 @@ final class MutualInviteTests: XCTestCase {
             cloudKitOwnerName: "_owner",
             inviteeName: "Ola"
         )
-        XCTAssertEqual(PersonName.senderName(grant: grant), "Aleksandra")
+        let mateuszID = grant.owner.id
+        let akhilaID = grant.grantee?.id ?? UUID()
+        let fromOwner = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: grant.id,
+            senderID: mateuszID,
+            recipientID: akhilaID,
+            action: .upsert,
+            createdAt: .now,
+            alarm: nil,
+            alarmID: nil,
+            enabled: true,
+            senderName: "Mateusz"
+        )
+        XCTAssertEqual(PersonName.senderName(command: fromOwner, grant: grant), "Mateusz")
+        var legacyOwner = fromOwner
+        legacyOwner.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: legacyOwner, grant: grant), "Mateusz")
+        var fromGrantee = fromOwner
+        fromGrantee.senderID = akhilaID
+        fromGrantee.recipientID = mateuszID
+        fromGrantee.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: fromGrantee, grant: grant), "Aleksandra")
         var unnamed = grant
         unnamed.grantee?.displayName = " "
-        XCTAssertEqual(PersonName.senderName(grant: unnamed), "Ola")
+        XCTAssertEqual(PersonName.senderName(command: fromGrantee, grant: unnamed), "Ola")
+        let returning = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/back",
+            secret: "s",
+            owner: grant.grantee ?? Participant(id: akhilaID, displayName: "Akhila"),
+            grantee: grant.owner,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "grant-back",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_akhila"
+        )
+        var mateuszOnHerShare = fromOwner
+        mateuszOnHerShare.senderName = nil
+        XCTAssertEqual(PersonName.senderName(command: mateuszOnHerShare, grant: returning), "Mateusz")
+        let notice = RemoteAlarmNotice.text(sender: "Mateusz", schedule: .wallClock(hour: 6, minute: 30, repeatDays: []))
+        XCTAssertTrue(notice.contains("Mateusz"))
+        XCTAssertFalse(notice.contains("Akhila"))
     }
 
     func testOneAcceptanceCreatesTheReturnShareAndTheInviterAcceptsItOnce() {
@@ -2776,10 +2816,46 @@ final class EditingUXTests: XCTestCase {
         var newer = grant
         newer.collaborationPaused = false
         newer.collaborationPausedAt = Date(timeIntervalSince1970: 30)
-        newer.collaborationPausedBy = friend.id
+        newer.collaborationPausedBy = me.id
         let resumed = GrantRefreshMerge.merging(newer, with: grant)
         XCTAssertEqual(resumed.collaborationPaused, false)
-        XCTAssertEqual(resumed.collaborationPausedBy, friend.id)
+        XCTAssertEqual(resumed.collaborationPausedBy, me.id)
+    }
+
+    func testEachPersonOwnsTheirPauseFromEitherSideOfTheShare() {
+        let me = Participant(id: UUID(), displayName: "Mateusz")
+        let friend = Participant(id: UUID(), displayName: "Akhi")
+        let mine = share(owner: me, grantee: friend)
+        let theirs = share(owner: friend, grantee: me)
+        let pausedAt = Date(timeIntervalSince1970: 20)
+        let alsoAt = Date(timeIntervalSince1970: 40)
+        var myCopy = CollaborationPauseLedger.recording(paused: true, at: pausedAt, by: me.id, on: mine)
+        var theirCopy = CollaborationPauseLedger.recording(paused: true, at: pausedAt, by: me.id, on: theirs)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .mine)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .theirs)
+        XCTAssertTrue(CollaborationPause.canChange(.mine))
+        XCTAssertFalse(CollaborationPause.canChange(.theirs))
+        XCTAssertEqual(CollaborationPause.footer(side: .mine, theirName: "Akhi"), String(localized: "sharing.pause.byMe"))
+        let blamed = CollaborationPause.footer(side: .theirs, theirName: "Mateusz") ?? ""
+        XCTAssertTrue(blamed.contains("Mateusz"))
+        XCTAssertFalse(blamed.contains("Akhi"))
+        myCopy = CollaborationPauseLedger.recording(paused: true, at: alsoAt, by: friend.id, on: myCopy)
+        theirCopy = CollaborationPauseLedger.recording(paused: true, at: alsoAt, by: friend.id, on: theirCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .both)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .both)
+        XCTAssertTrue(CollaborationPauseLedger.marks(on: myCopy).contains { $0.by == me.id && $0.paused })
+        XCTAssertTrue(CollaborationPauseLedger.marks(on: myCopy).contains { $0.by == friend.id && $0.paused })
+        myCopy = CollaborationPauseLedger.recording(paused: false, at: Date(timeIntervalSince1970: 50), by: me.id, on: myCopy)
+        theirCopy = CollaborationPauseLedger.recording(paused: false, at: Date(timeIntervalSince1970: 50), by: me.id, on: theirCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .theirs)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .mine)
+        let stale = mine
+        let merged = GrantRefreshMerge.merging(stale, with: myCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [merged]), .theirs)
+        let existing = UUID()
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: existing, paused: true, alreadyOnPhone: [existing]))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: UUID(), paused: true, alreadyOnPhone: [existing]))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .cancel, alarmID: UUID(), paused: true, alreadyOnPhone: []))
     }
 
     func testPauseBlocksOnlyNewAlarms() {

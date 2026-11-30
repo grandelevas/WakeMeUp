@@ -170,7 +170,7 @@
 "sharing.push.generic" = "Ktoś ustawił Ci budzik w Wakito. Otwórz aplikację, żeby go włączył.";
 "sharing.push.joined" = "Zaproszenie przyjęte: %@. Możecie ustawiać sobie budziki.";
 "sharing.cloudError" = "Nie udało się utworzyć zaproszenia iCloud.";
-"sharing.push.scheduled" = "%@ ustawił Ci budzik na %@.";
+"sharing.push.scheduled" = "%@ ustawił(a) Ci budzik na %@.";
 "sharing.wake.up" = "%@ wstał(a) o %@";
 "sharing.wake.asleep" = "%@ jeszcze śpi";
 "sharing.wake.rowUp" = "Wstał(a) o %@";
@@ -209,7 +209,10 @@
 "sharing.phonesICanWake" = "Telefony, które mogę budzić";
 "sharing.contacts" = "Kontakty";
 "sharing.wakeNow" = "Obudź teraz";
-"sharing.pause" = "Pauza";
+"sharing.pause" = "Wstrzymaj";
+"sharing.pause.byMe" = "Wstrzymałeś współpracę";
+"sharing.pause.byThem" = "%@ wstrzymał(a) współpracę — tylko ta osoba może ją wznowić";
+"sharing.pause.byBoth" = "Wstrzymałeś współpracę. %@ też ją wstrzymał(a) — każde z was wznawia swoją.";
 "sharing.tile.paused" = "%@ wstrzymał(a) budzenie.";
 "sharing.tile.pending" = "Czekamy na akceptację zaproszenia.";
 "sharing.tile.connecting" = "Jeszcze łączymy z %@.";

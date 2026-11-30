@@ -37,6 +37,8 @@ struct ShareGrant: Codable, Equatable, Hashable, Identifiable {
     var collaborationPaused: Bool? = nil
     var collaborationPausedAt: Date? = nil
     var collaborationPausedBy: UUID? = nil
+    /// One mark per person. Each side resumes only their own. Nil on grants saved before this list existed.
+    var collaborationPauses: [CollaborationPauseMark]? = nil
     /// Command ids the other phone has applied. Stored in grantJSON, so it needs no new CloudKit field.
     var deliveredCommandIDs: [UUID]? = nil
 
@@ -314,9 +316,17 @@ enum PersonName {
         return nonempty(grant.owner.displayName) ?? generic
     }
 
-    /// Sender name on the phone that rings: their own name, then the inviter's label.
-    static func senderName(grant: ShareGrant) -> String {
-        nonempty(grant.grantee?.displayName) ?? nonempty(grant.inviteeName) ?? ""
+    /// The person who wrote the command, not the person who receives it.
+    /// A stored name wins. Otherwise the id is matched to the owner or the participant on this share.
+    static func senderName(command: RemoteAlarmCommand, grant: ShareGrant) -> String {
+        if let written = nonempty(command.senderName) { return written }
+        if grant.owner.id == command.senderID {
+            return nonempty(grant.owner.displayName) ?? ""
+        }
+        if grant.grantee?.id == command.senderID {
+            return nonempty(grant.grantee?.displayName) ?? nonempty(grant.inviteeName) ?? ""
+        }
+        return ""
     }
 }
 
@@ -402,23 +412,14 @@ enum GrantRefreshMerge {
         if merged.reciprocal == nil { merged.reciprocal = local.reciprocal }
         if merged.reciprocalForGrantID == nil { merged.reciprocalForGrantID = local.reciprocalForGrantID }
         if merged.wakeReports == nil { merged.wakeReports = local.wakeReports }
-        let pause = mergedPause(remote: updated, local: local)
-        merged.collaborationPaused = pause.paused
-        merged.collaborationPausedAt = pause.at
-        merged.collaborationPausedBy = pause.by
+        CollaborationPauseLedger.write(
+            CollaborationPauseLedger.merging(
+                CollaborationPauseLedger.marks(on: updated),
+                CollaborationPauseLedger.marks(on: local)
+            ),
+            to: &merged
+        )
         return merged
-    }
-
-    /// A pause or resume made on this phone wins until a newer one arrives from CloudKit.
-    static func mergedPause(remote: ShareGrant, local: ShareGrant) -> (paused: Bool?, at: Date?, by: UUID?) {
-        switch (remote.collaborationPausedAt, local.collaborationPausedAt) {
-        case let (remoteAt?, localAt?) where localAt > remoteAt:
-            return (local.collaborationPaused, localAt, local.collaborationPausedBy)
-        case (nil, let localAt?):
-            return (local.collaborationPaused, localAt, local.collaborationPausedBy)
-        default:
-            return (remote.collaborationPaused, remote.collaborationPausedAt, remote.collaborationPausedBy)
-        }
     }
 
     /// Applies the saved own name. An empty value leaves the grant unchanged.
@@ -665,22 +666,126 @@ enum ContactRoster {
     }
 }
 
-enum CollaborationPause {
-    static func isPaused(profileID: UUID, otherID: UUID, grants: [ShareGrant]) -> Bool {
-        grants.contains { grant in
-            guard grant.collaborationPaused == true, grant.state != .revoked else { return false }
-            let people = [grant.owner.id, grant.grantee?.id].compactMap { $0 }
-            return people.contains(profileID) && people.contains(otherID)
+struct CollaborationPauseMark: Codable, Equatable, Hashable {
+    var by: UUID
+    var paused: Bool
+    var at: Date
+}
+
+enum CollaborationPauseLedger {
+    /// Marks already stored, or the single older pause field when the list is absent.
+    static func marks(on grant: ShareGrant) -> [CollaborationPauseMark] {
+        if let stored = grant.collaborationPauses { return stored }
+        guard let by = grant.collaborationPausedBy else { return [] }
+        return [CollaborationPauseMark(by: by, paused: grant.collaborationPaused == true, at: grant.collaborationPausedAt ?? .distantPast)]
+    }
+
+    /// Changes only this person's mark. The other person's pause stays.
+    static func applying(paused: Bool, at: Date, by actor: UUID, to marks: [CollaborationPauseMark]) -> [CollaborationPauseMark] {
+        var next = marks.filter { $0.by != actor }
+        next.append(CollaborationPauseMark(by: actor, paused: paused, at: at))
+        return next.sorted { $0.at < $1.at }
+    }
+
+    /// The later mark for each person wins. One person's resume does not erase the other's pause.
+    static func merging(_ left: [CollaborationPauseMark], _ right: [CollaborationPauseMark]) -> [CollaborationPauseMark] {
+        var best: [UUID: CollaborationPauseMark] = [:]
+        for mark in left + right {
+            if let existing = best[mark.by], existing.at > mark.at { continue }
+            best[mark.by] = mark
+        }
+        return best.values.sorted { $0.at < $1.at }
+    }
+
+    static func write(_ marks: [CollaborationPauseMark], to grant: inout ShareGrant) {
+        grant.collaborationPauses = marks
+        let active = marks.filter(\.paused)
+        if let latest = (active.isEmpty ? marks : active).max(by: { $0.at < $1.at }) {
+            grant.collaborationPaused = !active.isEmpty
+            grant.collaborationPausedBy = latest.by
+            grant.collaborationPausedAt = latest.at
+        } else {
+            grant.collaborationPaused = false
+            grant.collaborationPausedBy = nil
+            grant.collaborationPausedAt = nil
         }
     }
 
-    static func isPaused(contact: SharingContact, profileID: UUID, grants: [ShareGrant]) -> Bool {
+    static func recording(paused: Bool, at: Date, by actor: UUID, on grant: ShareGrant) -> ShareGrant {
+        var copy = grant
+        write(applying(paused: paused, at: at, by: actor, to: marks(on: grant)), to: &copy)
+        return copy
+    }
+}
+
+enum PauseSide: Equatable {
+    case none
+    case mine
+    case theirs
+    case both
+}
+
+enum CollaborationPause {
+    static func side(profileID: UUID, otherID: UUID, grants: [ShareGrant]) -> PauseSide {
+        var mine = false
+        var theirs = false
+        for grant in grants {
+            guard grant.state != .revoked else { continue }
+            let people = [grant.owner.id, grant.grantee?.id].compactMap { $0 }
+            guard people.contains(profileID), people.contains(otherID) else { continue }
+            for mark in CollaborationPauseLedger.marks(on: grant) where mark.paused {
+                if mark.by == profileID { mine = true }
+                else if mark.by == otherID { theirs = true }
+            }
+        }
+        switch (mine, theirs) {
+        case (true, true): return .both
+        case (true, false): return .mine
+        case (false, true): return .theirs
+        case (false, false): return .none
+        }
+    }
+
+    static func side(for contact: SharingContact, profileID: UUID, grants: [ShareGrant]) -> PauseSide {
         if let memberID = contact.memberID {
-            return isPaused(profileID: profileID, otherID: memberID, grants: grants)
+            return side(profileID: profileID, otherID: memberID, grants: grants)
         }
         guard let hosted = contact.hostedGrantID,
-              let grant = grants.first(where: { $0.id == hosted }) else { return false }
-        return grant.collaborationPaused == true
+              let grant = grants.first(where: { $0.id == hosted }) else { return .none }
+        let mine = CollaborationPauseLedger.marks(on: grant).contains { $0.paused && $0.by == profileID }
+        let theirs = CollaborationPauseLedger.marks(on: grant).contains { $0.paused && $0.by != profileID }
+        switch (mine, theirs) {
+        case (true, true): return .both
+        case (true, false): return .mine
+        case (false, true): return .theirs
+        case (false, false): return .none
+        }
+    }
+
+    static func isPaused(profileID: UUID, otherID: UUID, grants: [ShareGrant]) -> Bool {
+        side(profileID: profileID, otherID: otherID, grants: grants) != .none
+    }
+
+    static func isPaused(contact: SharingContact, profileID: UUID, grants: [ShareGrant]) -> Bool {
+        side(for: contact, profileID: profileID, grants: grants) != .none
+    }
+
+    /// Pause and resume are available for your own pause. The other person's pause cannot be cleared here.
+    static func canChange(_ side: PauseSide) -> Bool {
+        side != .theirs
+    }
+
+    static func footer(side: PauseSide, theirName: String) -> String? {
+        switch side {
+        case .none:
+            return nil
+        case .mine:
+            return String(localized: "sharing.pause.byMe")
+        case .theirs:
+            return String(format: String(localized: "sharing.pause.byThem"), theirName)
+        case .both:
+            return String(format: String(localized: "sharing.pause.byBoth"), theirName)
+        }
     }
 
     /// A pause blocks a brand-new alarm. An edit or a cancel of an alarm already on the phone still applies.
@@ -794,6 +899,10 @@ struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
     var voiceRecordName: String? = nil
     /// Record name of the WMVoice record whose `Video` asset is this alarm's video message.
     var videoRecordName: String? = nil
+    /// Display name of the person who wrote this command. The receiver must not substitute their own name.
+    var senderName: String? = nil
+    /// CloudKit user record name of the sender, when the phone knew it at send time.
+    var senderUserRecordName: String? = nil
 }
 
 enum SentDelivery: Equatable {
@@ -871,7 +980,7 @@ enum RemoteCommandApplier {
         guard grant.delivers(command) else {
             throw ApplyError.notAuthorized
         }
-        let senderName = grant.grantee?.displayName ?? ""
+        let senderName = PersonName.senderName(command: command, grant: grant)
         switch command.action {
         case .upsert, .triggerNow:
             guard var alarm = command.alarm else { throw ApplyError.invalidPayload }

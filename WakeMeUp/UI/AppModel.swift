@@ -603,12 +603,10 @@ final class AppModel {
         var written: [ShareGrant] = []
         update { snapshot in
             for id in ids {
-                guard var grant = snapshot.permissions.grant(id: id) else { continue }
-                grant.collaborationPaused = paused
-                grant.collaborationPausedAt = now
-                grant.collaborationPausedBy = actor
-                snapshot.permissions.replace(grant)
-                written.append(grant)
+                guard let grant = snapshot.permissions.grant(id: id) else { continue }
+                let updated = CollaborationPauseLedger.recording(paused: paused, at: now, by: actor, on: grant)
+                snapshot.permissions.replace(updated)
+                written.append(updated)
             }
         }
         if let cloudKit {
@@ -738,7 +736,7 @@ final class AppModel {
                 origin: .local,
                 resumeWhenGroupEnables: nil
             )
-            let command = RemoteAlarmCommand(
+            var command = RemoteAlarmCommand(
                 id: UUID(),
                 grantID: grant.id,
                 senderID: friend.id,
@@ -749,6 +747,7 @@ final class AppModel {
                 alarmID: alarm.id,
                 enabled: true
             )
+            command.senderName = PersonName.nonempty(friend.displayName)
             var library = snapshot.library
             try RemoteCommandApplier.apply(command: command, grant: grant, library: &library)
             update { $0.library = library }
@@ -969,7 +968,7 @@ final class AppModel {
                         command.alarm = alarm
                     }
                     if (command.action == .upsert || command.action == .triggerNow), let alarm = command.alarm {
-                        notices.append(RemoteAlarmNotice.text(sender: PersonName.senderName(grant: updated), schedule: alarm.schedule))
+                        notices.append(RemoteAlarmNotice.text(sender: PersonName.senderName(command: command, grant: updated), schedule: alarm.schedule))
                     }
                     do {
                         try RemoteCommandApplier.apply(command: command, grant: updated, library: &library)
@@ -1285,6 +1284,8 @@ final class AppModel {
         )
         command.voiceRecordName = voiceName
         command.videoRecordName = videoName
+        command.senderName = PersonName.nonempty(snapshot.profile.displayName)
+        command.senderUserRecordName = await cloudKit.currentUserRecordName()
         do {
             if writingAsOwner {
                 guard grant.state == .active, grant.grantee?.id == recipientID else {
@@ -1447,7 +1448,7 @@ final class AppModel {
             return
         }
         let writingAsOwner = grant.owner.id == senderID
-        let command = RemoteAlarmCommand(
+        var command = RemoteAlarmCommand(
             id: UUID(),
             grantID: grant.id,
             senderID: senderID,
@@ -1458,6 +1459,8 @@ final class AppModel {
             alarmID: sent.alarm.id,
             enabled: nil
         )
+        command.senderName = PersonName.nonempty(snapshot.profile.displayName)
+        command.senderUserRecordName = await cloudKit.currentUserRecordName()
         do {
             if writingAsOwner {
                 guard grant.grantee?.id == sent.recipientID else { throw PermissionError.notAllowed }

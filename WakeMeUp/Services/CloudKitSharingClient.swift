@@ -365,6 +365,15 @@ final class CloudKitSharingClient {
         guard status == .available else { throw RemoteBackendError.notSignedIn }
     }
 
+    func currentUserRecordName() async -> String? {
+        do {
+            try await requireAccount()
+            return try await container.userRecordID().recordName
+        } catch {
+            return nil
+        }
+    }
+
     func currentUserName() async -> String? {
         do {
             try await requireAccount()
@@ -549,10 +558,12 @@ final class CloudKitSharingClient {
         try await requireAccount()
         let database = asOwner ? container.privateCloudDatabase : container.sharedCloudDatabase
         try await mutate(grant: grant, database: database, alter: { stored in
-            if let remoteAt = stored.collaborationPausedAt, remoteAt > at { return }
-            stored.collaborationPaused = paused
-            stored.collaborationPausedAt = at
-            stored.collaborationPausedBy = actor
+            let existing = CollaborationPauseLedger.marks(on: stored)
+            if let own = existing.first(where: { $0.by == actor }), own.at > at { return }
+            CollaborationPauseLedger.write(
+                CollaborationPauseLedger.applying(paused: paused, at: at, by: actor, to: existing),
+                to: &stored
+            )
         }, change: { $0 })
     }
 

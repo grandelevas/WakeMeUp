@@ -210,6 +210,9 @@
 "sharing.contacts" = "Contacts";
 "sharing.wakeNow" = "Wake now";
 "sharing.pause" = "Pause";
+"sharing.pause.byMe" = "You paused collaboration";
+"sharing.pause.byThem" = "%@ paused collaboration — only they can resume it";
+"sharing.pause.byBoth" = "You paused collaboration. %@ paused it too — each of you resumes your own.";
 "sharing.tile.paused" = "%@ paused waking.";
 "sharing.tile.pending" = "Waiting for the invite to be accepted.";
 "sharing.tile.connecting" = "Still linking with %@.";
