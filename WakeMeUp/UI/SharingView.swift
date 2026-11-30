@@ -223,15 +223,18 @@ struct SharingView: View {
                     Text(memberNames(group))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Button("sharing.friendGroups.alarm") {
+                    ContactActionTile(
+                        title: "sharing.setAlarm",
+                        systemImage: "alarm.fill",
+                        unavailable: false
+                    ) {
                         Task { await model.sendToFriendGroup(id: group.id) }
                     }
-                    .buttonStyle(.borderless)
-                    Button("sharing.friendGroups.delete", role: .destructive) {
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("sharing.delete.confirm", role: .destructive) {
                         model.deleteFriendGroup(id: group.id)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.footnote)
                 }
             }
             Button("sharing.friendGroups.add") { addingFriendGroup = true }
@@ -241,16 +244,11 @@ struct SharingView: View {
     }
 
     private func memberNames(_ group: FriendGroup) -> String {
-        let names = group.memberIDs.compactMap { id in
-            outgoing.first { $0.owner.id == id }.map {
-                PersonName.listLabel(for: $0, profileID: model.profile.id, grants: model.grants, generic: $0.owner.displayName)
-            }
-        }
-        return names.joined(separator: ", ")
+        FriendGroupMembership.names(memberIDs: group.memberIDs, contacts: contacts).joined(separator: ", ")
     }
 
     private var friendGroupSheet: some View {
-        FriendGroupEditor(people: outgoing) { name, ids in
+        FriendGroupEditor(people: contacts.filter { $0.memberID != nil }) { name, ids in
             model.createFriendGroup(name: name, memberIDs: ids)
             addingFriendGroup = false
         } onCancel: {
@@ -447,9 +445,12 @@ struct SharingView: View {
                 }
                 ForEach(model.snapshot.friendGroups) { group in
                     Button(group.name) {
-                        if let groupingMemberID {
-                            model.addMember(groupingMemberID, toGroup: group.id)
+                        guard let groupingMemberID else {
+                            model.report(summary: String(localized: "sharing.friendGroups.addFailed"))
+                            self.groupingMemberID = nil
+                            return
                         }
+                        _ = model.addMember(groupingMemberID, toGroup: group.id)
                         self.groupingMemberID = nil
                     }
                 }
@@ -547,14 +548,6 @@ private struct ContactActionTile: View {
     }
 }
 
-private extension ContactWakeRoute {
-    var grantID: UUID {
-        switch self {
-        case let .theirZone(id), let .myZone(id): id
-        }
-    }
-}
-
 private struct VoiceMessageSheet: View {
     var onSend: (URL?) -> Void
     var onCancel: () -> Void
@@ -599,10 +592,9 @@ private struct VoiceMessageSheet: View {
 }
 
 private struct FriendGroupEditor: View {
-    let people: [ShareGrant]
+    let people: [SharingContact]
     var onSave: (String, [UUID]) -> Void
     var onCancel: () -> Void
-    @Environment(AppModel.self) private var model
     @State private var name = ""
     @State private var selected: Set<UUID> = []
 
@@ -615,20 +607,21 @@ private struct FriendGroupEditor: View {
                         Text("sharing.friendGroups.nobody")
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(people) { grant in
-                        let person = grant.owner.id
-                        Button {
-                            if selected.contains(person) { selected.remove(person) } else { selected.insert(person) }
-                        } label: {
-                            HStack {
-                                Text(PersonName.listLabel(for: grant, profileID: model.profile.id, grants: model.grants, generic: grant.owner.displayName))
-                                Spacer()
-                                if selected.contains(person) {
-                                    Image(systemName: "checkmark")
+                    ForEach(people) { contact in
+                        if let person = contact.memberID {
+                            Button {
+                                if selected.contains(person) { selected.remove(person) } else { selected.insert(person) }
+                            } label: {
+                                HStack {
+                                    Text(contact.name)
+                                    Spacer()
+                                    if selected.contains(person) {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
+                            .buttonStyle(.borderless)
                         }
-                        .buttonStyle(.borderless)
                     }
                 }
             }

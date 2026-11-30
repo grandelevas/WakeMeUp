@@ -279,6 +279,8 @@
 "sharing.friendGroups.members" = "People";
 "sharing.friendGroups.alarm" = "Set an alarm for this group";
 "sharing.friendGroups.delete" = "Delete group";
+"sharing.friendGroups.addFailed" = "Could not add this person to the group.";
+"sharing.friendGroups.sendFailed" = "Could not set an alarm for this group.";
 "sharing.actAs" = "Pretend to be %@";
 "sharing.actAs.help" = "This stays on this iPhone. It uses the same permission checks as a real remote alarm.";
 "sharing.label" = "Label for their alarm";

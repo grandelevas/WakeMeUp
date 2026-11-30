@@ -1469,6 +1469,35 @@ final class ContactRosterTests: XCTestCase {
         )
         XCTAssertTrue(ContactActionPolicy.message(.paused, name: "Akhi").contains("Akhi"))
     }
+
+    func testAddingAkhiToAGroupShowsTheNameWithoutAReturnShare() {
+        let me = UUID()
+        let akhi = UUID()
+        var hosted = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/mine",
+            secret: "s",
+            owner: Participant(id: me, displayName: "Mateusz"),
+            grantee: Participant(id: akhi, displayName: "Akhi"),
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "grant-hosted",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        hosted.inviteeName = "Akhi"
+        let contacts = ContactRoster.contacts(profileID: me, grants: [hosted])
+        let groupID = UUID()
+        let family = FriendGroup(id: groupID, name: "Rodzina", memberIDs: [])
+        let updated = FriendGroupMembership.inserted(akhi, into: [family], groupID: groupID)
+        XCTAssertEqual(updated?.first?.memberIDs, [akhi])
+        XCTAssertEqual(FriendGroupMembership.names(memberIDs: [akhi], contacts: contacts), ["Akhi"])
+        XCTAssertNil(FriendGroupMembership.inserted(akhi, into: [family], groupID: UUID()))
+        XCTAssertEqual(
+            ContactActionPolicy.route(for: contacts[0], grants: [hosted])?.grantID,
+            hosted.id
+        )
+    }
 }
 
 final class AlarmNoteTests: XCTestCase {
@@ -2684,6 +2713,27 @@ final class NapCalendarTests: XCTestCase {
         XCTAssertEqual(CalendarAlarmDraft(day: now, calendar: calendar).soundID, SoundCatalog.defaultID)
         XCTAssertEqual(NapAlarm.make(minutes: 10, soundID: "birds", now: now).soundID, "birds")
         XCTAssertEqual(NapSettings.soundID(in: defaults), SoundCatalog.defaultID)
+    }
+
+    func testNewAlarmsReadTheStoredSoundAndDeletingAVoiceDoesNotPreview() {
+        let defaults = UserDefaults(suiteName: "fresh-sound-\(UUID().uuidString)")!
+        DefaultAlarmSound.setSoundID("morning", in: defaults)
+        let chosen = DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: ["voice-akhi"])
+        XCTAssertEqual(chosen, "morning")
+        DefaultAlarmSound.setSoundID("voice-akhi", in: defaults)
+        XCTAssertEqual(DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: ["voice-akhi"]), "voice-akhi")
+        XCTAssertEqual(DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: []), SoundCatalog.defaultID)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 9, minute: 0))!
+        let sound = DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: ["voice-akhi"])
+        XCTAssertEqual(AlarmDraft.makeNew(now: now, calendar: calendar, soundID: sound).soundID, sound)
+        XCTAssertEqual(SpokenAlarm.make(at: now, now: now, calendar: calendar, soundID: sound).soundID, sound)
+        XCTAssertEqual(CalendarAlarmDraft(day: now, calendar: calendar, soundID: sound).soundID, sound)
+        XCTAssertEqual(VoiceRemoval.sound(afterClearing: "voice-akhi", fallback: sound), sound)
+        XCTAssertEqual(VoiceRemoval.sound(afterClearing: "chime", fallback: sound), "chime")
+        XCTAssertFalse(SoundChoicePreview.plays(whenPickerChanges: false))
+        XCTAssertTrue(SoundChoicePreview.plays(whenPickerChanges: true))
     }
 
     func testNapSessionStaysOutOfTheAlarmList() {

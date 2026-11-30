@@ -279,6 +279,8 @@
 "sharing.friendGroups.members" = "Osoby";
 "sharing.friendGroups.alarm" = "Ustaw budzik tej grupie";
 "sharing.friendGroups.delete" = "Usuń grupę";
+"sharing.friendGroups.addFailed" = "Nie udało się dodać tej osoby do grupy.";
+"sharing.friendGroups.sendFailed" = "Nie udało się ustawić alarmu dla tej grupy.";
 "sharing.actAs" = "Udawaj, że jesteś %@";
 "sharing.actAs.help" = "To zostaje na tym iPhonie. Obowiązują te same sprawdzenia uprawnień co przy prawdziwym zdalnym alarmie.";
 "sharing.label" = "Etykieta ich alarmu";

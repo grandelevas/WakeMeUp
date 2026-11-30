@@ -30,7 +30,7 @@ struct CalendarView: View {
                             day: selectedDay,
                             calendar: calendar,
                             snoozeMinutes: model.defaultSnoozeMinutes,
-                            soundID: model.defaultAlarmSoundID
+                            soundID: model.soundForNewAlarm()
                         )
                     } label: {
                         Image(systemName: "plus")
@@ -135,7 +135,7 @@ struct CalendarView: View {
                         day: selectedDay,
                         calendar: calendar,
                         snoozeMinutes: model.defaultSnoozeMinutes,
-                        soundID: model.defaultAlarmSoundID
+                        soundID: model.soundForNewAlarm()
                     )
                 }
                 .buttonStyle(.borderedProminent)
