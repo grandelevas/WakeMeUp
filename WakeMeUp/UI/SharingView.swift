@@ -341,7 +341,9 @@ struct SharingView: View {
                 }
             }
             ForEach(contacts) { contact in
-                let paused = CollaborationPause.isPaused(contact: contact, profileID: model.profile.id, grants: model.grants)
+                let pauseSide = CollaborationPause.side(for: contact, profileID: model.profile.id, grants: model.grants)
+                let paused = pauseSide != .none
+                let pauseText = CollaborationPause.footer(side: pauseSide, theirName: contact.name)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 8) {
                         Button {
@@ -350,8 +352,8 @@ struct SharingView: View {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(contact.name)
-                                    if paused {
-                                        Text("sharing.paused")
+                                    if let pauseText {
+                                        Text(pauseText)
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     } else if contact.isPending {
@@ -367,8 +369,12 @@ struct SharingView: View {
                             }
                         }
                         .buttonStyle(.borderless)
-                        ContactPauseTile(paused: paused) {
-                            Task { await model.setCollaborationPaused(!paused, for: contact) }
+                        ContactPauseTile(
+                            showsResume: pauseSide == .mine || pauseSide == .both,
+                            enabled: CollaborationPause.canChange(pauseSide)
+                        ) {
+                            let resume = pauseSide == .mine || pauseSide == .both
+                            Task { await model.setCollaborationPaused(!resume, for: contact) }
                         }
                     }
                     if expandedContactID == contact.id {
@@ -385,7 +391,7 @@ struct SharingView: View {
                                 unavailable: block != nil
                             ) {
                                 if let block {
-                                    model.presentContactBlock(block, name: contact.name)
+                                    presentBlock(block, contact: contact, pauseText: pauseText)
                                     return
                                 }
                                 guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
@@ -397,7 +403,7 @@ struct SharingView: View {
                                 unavailable: block != nil
                             ) {
                                 if let block {
-                                    model.presentContactBlock(block, name: contact.name)
+                                    presentBlock(block, contact: contact, pauseText: pauseText)
                                     return
                                 }
                                 guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
@@ -413,7 +419,7 @@ struct SharingView: View {
                             }
                         }
                         if let block {
-                            Text(ContactActionPolicy.message(block, name: contact.name))
+                            Text(block == .paused ? (pauseText ?? "") : ContactActionPolicy.message(block, name: contact.name))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("contact-action-reason")
@@ -469,6 +475,15 @@ struct SharingView: View {
         }
     }
 
+    private func presentBlock(_ block: ContactWakeBlock, contact: SharingContact, pauseText: String?) {
+        if block == .paused, let pauseText {
+            model.statusNoticeTitle = String(localized: "sharing.tile.blockedTitle")
+            model.statusNotice = pauseText
+            return
+        }
+        model.presentContactBlock(block, name: contact.name)
+    }
+
     private func otherName(in grant: ShareGrant) -> String {
         PersonName.listLabel(
             for: grant,
@@ -489,16 +504,17 @@ struct SharingView: View {
 
 private struct ContactPauseTile: View {
     @Environment(\.appAccent) private var appAccent
-    let paused: Bool
+    let showsResume: Bool
+    var enabled: Bool = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: paused ? "play.fill" : "pause.fill")
+                Image(systemName: showsResume ? "play.fill" : "pause.fill")
                     .font(.body.weight(.semibold))
                 Group {
-                    if paused {
+                    if showsResume {
                         Text("sharing.resume")
                     } else {
                         Text("sharing.pause")
@@ -508,15 +524,19 @@ private struct ContactPauseTile: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             }
-            .foregroundStyle(appAccent)
+            .foregroundStyle(enabled ? appAccent : Color.secondary)
             .frame(minWidth: 64, minHeight: 52)
             .padding(.horizontal, 6)
-            .background(appAccent.opacity(paused ? 0.28 : 0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(
+                (enabled ? appAccent : Color.secondary).opacity(showsResume ? 0.28 : 0.16),
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel(Text(paused ? LocalizedStringKey("sharing.resume") : LocalizedStringKey("sharing.pause")))
-        .accessibilityIdentifier(paused ? "contact-resume" : "contact-pause")
+        .disabled(!enabled)
+        .accessibilityLabel(Text(showsResume ? LocalizedStringKey("sharing.resume") : LocalizedStringKey("sharing.pause")))
+        .accessibilityIdentifier(showsResume ? "contact-resume" : "contact-pause")
     }
 }
 

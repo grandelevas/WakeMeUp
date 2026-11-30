@@ -603,12 +603,10 @@ final class AppModel {
         var written: [ShareGrant] = []
         update { snapshot in
             for id in ids {
-                guard var grant = snapshot.permissions.grant(id: id) else { continue }
-                grant.collaborationPaused = paused
-                grant.collaborationPausedAt = now
-                grant.collaborationPausedBy = actor
-                snapshot.permissions.replace(grant)
-                written.append(grant)
+                guard let grant = snapshot.permissions.grant(id: id) else { continue }
+                let updated = CollaborationPauseLedger.recording(paused: paused, at: now, by: actor, on: grant)
+                snapshot.permissions.replace(updated)
+                written.append(updated)
             }
         }
         if let cloudKit {

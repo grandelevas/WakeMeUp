@@ -2776,10 +2776,46 @@ final class EditingUXTests: XCTestCase {
         var newer = grant
         newer.collaborationPaused = false
         newer.collaborationPausedAt = Date(timeIntervalSince1970: 30)
-        newer.collaborationPausedBy = friend.id
+        newer.collaborationPausedBy = me.id
         let resumed = GrantRefreshMerge.merging(newer, with: grant)
         XCTAssertEqual(resumed.collaborationPaused, false)
-        XCTAssertEqual(resumed.collaborationPausedBy, friend.id)
+        XCTAssertEqual(resumed.collaborationPausedBy, me.id)
+    }
+
+    func testEachPersonOwnsTheirPauseFromEitherSideOfTheShare() {
+        let me = Participant(id: UUID(), displayName: "Mateusz")
+        let friend = Participant(id: UUID(), displayName: "Akhi")
+        let mine = share(owner: me, grantee: friend)
+        let theirs = share(owner: friend, grantee: me)
+        let pausedAt = Date(timeIntervalSince1970: 20)
+        let alsoAt = Date(timeIntervalSince1970: 40)
+        var myCopy = CollaborationPauseLedger.recording(paused: true, at: pausedAt, by: me.id, on: mine)
+        var theirCopy = CollaborationPauseLedger.recording(paused: true, at: pausedAt, by: me.id, on: theirs)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .mine)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .theirs)
+        XCTAssertTrue(CollaborationPause.canChange(.mine))
+        XCTAssertFalse(CollaborationPause.canChange(.theirs))
+        XCTAssertEqual(CollaborationPause.footer(side: .mine, theirName: "Akhi"), String(localized: "sharing.pause.byMe"))
+        let blamed = CollaborationPause.footer(side: .theirs, theirName: "Mateusz") ?? ""
+        XCTAssertTrue(blamed.contains("Mateusz"))
+        XCTAssertFalse(blamed.contains("Akhi"))
+        myCopy = CollaborationPauseLedger.recording(paused: true, at: alsoAt, by: friend.id, on: myCopy)
+        theirCopy = CollaborationPauseLedger.recording(paused: true, at: alsoAt, by: friend.id, on: theirCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .both)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .both)
+        XCTAssertTrue(CollaborationPauseLedger.marks(on: myCopy).contains { $0.by == me.id && $0.paused })
+        XCTAssertTrue(CollaborationPauseLedger.marks(on: myCopy).contains { $0.by == friend.id && $0.paused })
+        myCopy = CollaborationPauseLedger.recording(paused: false, at: Date(timeIntervalSince1970: 50), by: me.id, on: myCopy)
+        theirCopy = CollaborationPauseLedger.recording(paused: false, at: Date(timeIntervalSince1970: 50), by: me.id, on: theirCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]), .theirs)
+        XCTAssertEqual(CollaborationPause.side(profileID: friend.id, otherID: me.id, grants: [myCopy, theirCopy]), .mine)
+        let stale = mine
+        let merged = GrantRefreshMerge.merging(stale, with: myCopy)
+        XCTAssertEqual(CollaborationPause.side(profileID: me.id, otherID: friend.id, grants: [merged]), .theirs)
+        let existing = UUID()
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: existing, paused: true, alreadyOnPhone: [existing]))
+        XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: UUID(), paused: true, alreadyOnPhone: [existing]))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .cancel, alarmID: UUID(), paused: true, alreadyOnPhone: []))
     }
 
     func testPauseBlocksOnlyNewAlarms() {

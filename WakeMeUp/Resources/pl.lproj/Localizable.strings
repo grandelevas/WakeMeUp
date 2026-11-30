@@ -209,7 +209,10 @@
 "sharing.phonesICanWake" = "Telefony, które mogę budzić";
 "sharing.contacts" = "Kontakty";
 "sharing.wakeNow" = "Obudź teraz";
-"sharing.pause" = "Pauza";
+"sharing.pause" = "Wstrzymaj";
+"sharing.pause.byMe" = "Wstrzymałeś współpracę";
+"sharing.pause.byThem" = "%@ wstrzymał(a) współpracę — tylko ta osoba może ją wznowić";
+"sharing.pause.byBoth" = "Wstrzymałeś współpracę. %@ też ją wstrzymał(a) — każde z was wznawia swoją.";
 "sharing.tile.paused" = "%@ wstrzymał(a) budzenie.";
 "sharing.tile.pending" = "Czekamy na akceptację zaproszenia.";
 "sharing.tile.connecting" = "Jeszcze łączymy z %@.";

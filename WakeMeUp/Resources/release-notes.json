@@ -5,6 +5,18 @@
       "date": "2026-11-30",
       "changes": {
         "en": [
+          "Pausing a contact says that you paused it, and only you can resume it. If the other person paused it, their name is shown and the resume button stays off. Each of you resumes your own pause."
+        ],
+        "pl": [
+          "Wstrzymanie kontaktu mówi, że to Ty wstrzymałeś współpracę, i tylko Ty możesz ją wznowić. Jeśli wstrzymała ją druga osoba, widać jej imię, a wznowienie jest wyłączone. Każde z was wznawia swoją pauzę."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-11-30",
+      "changes": {
+        "en": [
           "An alarm you set for someone uses the same editor as your own, including a calendar date for a one-time alarm. On their phone that one-time alarm leaves the list after it rings. On yours it stays until you swipe to delete it, and Send again opens it with the same people and message."
         ],
         "pl": [
