@@ -568,30 +568,34 @@ struct ContactActionTile: View {
     let title: LocalizedStringKey
     let systemImage: String
     var unavailable: Bool
+    /// Fixed square side. Nil keeps the tile as one flexible column in a row of actions.
+    var side: CGFloat? = nil
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
+            VStack(spacing: side == nil ? 8 : 4) {
                 Image(systemName: systemImage)
-                    .font(.title2)
+                    .font(side == nil ? .title2 : .body.weight(.semibold))
                 Text(title)
-                    .font(.caption.weight(.semibold))
+                    .font(side == nil ? .caption.weight(.semibold) : .caption2.weight(.semibold))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(unavailable ? Color.secondary : appAccent)
-            .frame(maxWidth: .infinity, minHeight: ContactActionMetrics.minHeight)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
+            .padding(.horizontal, side == nil ? 6 : 4)
+            .padding(.vertical, side == nil ? 8 : 4)
+            .frame(maxWidth: side == nil ? .infinity : side, minHeight: side ?? ContactActionMetrics.minHeight)
+            .frame(width: side, height: side)
             .background(
                 (unavailable ? Color.secondary.opacity(0.12) : appAccent.opacity(0.16)),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                in: RoundedRectangle(cornerRadius: side == nil ? 14 : 12, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: side == nil ? 14 : 12, style: .continuous))
         }
         .buttonStyle(.borderless)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 

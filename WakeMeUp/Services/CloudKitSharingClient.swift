@@ -603,6 +603,8 @@ final class CloudKitSharingClient {
             commands.append(command)
             return commands
         }
+        let fire = command.alarm.flatMap { AlarmSystemSchedule.fixedDate(for: $0) }?.formatted(date: .abbreviated, time: .shortened) ?? "none"
+        cloudLog.error("appended command \(command.id.uuidString, privacy: .public) alarm \(command.alarm?.id.uuidString ?? "-", privacy: .public) action \(command.action.rawValue, privacy: .public) fire \(fire, privacy: .public) grant \(grant.id.uuidString, privacy: .public) asOwner \(asOwner ? "yes" : "no", privacy: .public)")
     }
 
     /// Saves a voice clip next to the shared root. Record type `WMVoice`, field `Audio` (Asset).
@@ -1126,15 +1128,39 @@ final class CloudKitSharingClient {
         }
     }
 
-    /// Alarm commands live in `commandsJSON` on the grant. A conflict copies those keys onto the server record.
+    /// Alarm commands live in `commandsJSON` on the grant. A conflict merges that list by command id.
+    /// Copying the stale list over the server record used to delete a resend the other phone had not read yet.
     private func commitGrant(_ record: CKRecord, database: CKDatabase) async throws {
         do {
             try await commit(record, in: database)
         } catch {
             guard ExistingRecordSave.isConflict(error), let server = ExistingRecordSave.serverRecord(in: error) else { throw error }
-            ExistingRecordSave.copyChangedKeys(from: record, to: server)
+            mergeConflict(client: record, into: server)
             try await commit(server, in: database)
         }
+    }
+
+    private func mergeConflict(client: CKRecord, into server: CKRecord) {
+        let clientCommands = readCommands(from: client)
+        let serverCommands = readCommands(from: server)
+        let mergedCommands = CommandJournal.merging(serverCommands, with: clientCommands)
+        if let clientGrant = readGrant(from: client), let serverGrant = readGrant(from: server) {
+            let mergedGrant = GrantWriteMerge.merging(client: clientGrant, server: serverGrant)
+            for key in client.changedKeys() where key != "grantJSON" && key != "commandsJSON" {
+                server[key] = client[key]
+            }
+            if let grantJSON = try? json(mergedGrant) {
+                server["grantJSON"] = grantJSON as NSString
+            }
+        } else {
+            for key in client.changedKeys() where key != "commandsJSON" {
+                server[key] = client[key]
+            }
+        }
+        if let commandsJSON = try? json(mergedCommands) {
+            server["commandsJSON"] = commandsJSON as NSString
+        }
+        cloudLog.error("conflict merge commands server=\(serverCommands.count, privacy: .public) client=\(clientCommands.count, privacy: .public) kept=\(mergedCommands.count, privacy: .public)")
     }
 
     private func cloned(_ record: CKRecord, zoneID: CKRecordZone.ID) -> CKRecord {

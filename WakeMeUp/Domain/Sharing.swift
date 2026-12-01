@@ -509,19 +509,23 @@ enum WakeStatusApply {
         name: (WakeReport) -> String,
         calendar: Calendar = .current
     ) -> [Change] {
-        let known = Set(sent.map(\.commandID))
         var current: [UUID: WakeStatusKind] = [:]
         for alarm in sent {
             if let status = alarm.wakeStatus { current[alarm.commandID] = status }
         }
         var changes: [Change] = []
-        for report in reports where known.contains(report.commandID) {
-            let existing = current[report.commandID]
+        for report in reports {
+            guard let alarm = sent.first(where: { row in
+                report.commandID == row.commandID || report.commandID == row.latestCommandID
+            }) else { continue }
+            // A report for the previous revision must not bring back "still asleep" after a resend.
+            if let latest = alarm.latestCommandID, report.commandID != latest { continue }
+            let existing = current[alarm.commandID]
             if existing == .up { continue }
             if existing == report.status { continue }
-            current[report.commandID] = report.status
+            current[alarm.commandID] = report.status
             changes.append(Change(
-                commandID: report.commandID,
+                commandID: alarm.commandID,
                 status: report.status,
                 at: report.at,
                 notice: WakeStatusNotice.text(name: name(report), status: report.status, at: report.at, calendar: calendar)
@@ -922,6 +926,83 @@ enum PendingDelivery {
 
     static func removing(_ id: UUID, from outbox: [RemoteAlarmCommand]) -> [RemoteAlarmCommand] {
         outbox.filter { $0.id != id }
+    }
+}
+
+enum CommandJournal {
+    /// Union by command id. A stale save must not drop a command the other side already stored.
+    static func merging(_ base: [RemoteAlarmCommand], with incoming: [RemoteAlarmCommand]) -> [RemoteAlarmCommand] {
+        var order: [UUID] = []
+        var byID: [UUID: RemoteAlarmCommand] = [:]
+        func take(_ command: RemoteAlarmCommand) {
+            if let current = byID[command.id] {
+                if command.createdAt >= current.createdAt {
+                    byID[command.id] = command
+                }
+                return
+            }
+            order.append(command.id)
+            byID[command.id] = command
+        }
+        for command in base { take(command) }
+        for command in incoming { take(command) }
+        return order.compactMap { byID[$0] }
+    }
+}
+
+enum GrantWriteMerge {
+    /// Two phones can save the same grant at once. Delivery acks, wake reports, and pauses from either side stay.
+    static func merging(client: ShareGrant, server: ShareGrant) -> ShareGrant {
+        var merged = client
+        if server.state == .active, client.state != .active {
+            merged.state = server.state
+            merged.grantee = server.grantee ?? client.grantee
+        }
+        let ids = Set(client.deliveredCommandIDs ?? []).union(server.deliveredCommandIDs ?? [])
+        merged.deliveredCommandIDs = ids.isEmpty ? nil : Array(ids)
+        merged.wakeReports = mergingReports(client.wakeReports ?? [], server.wakeReports ?? [])
+        CollaborationPauseLedger.write(
+            CollaborationPauseLedger.merging(
+                CollaborationPauseLedger.marks(on: client),
+                CollaborationPauseLedger.marks(on: server)
+            ),
+            to: &merged
+        )
+        return merged
+    }
+
+    static func mergingReports(_ left: [WakeReport], _ right: [WakeReport]) -> [WakeReport]? {
+        var best: [UUID: WakeReport] = [:]
+        for report in left + right {
+            guard let existing = best[report.commandID] else {
+                best[report.commandID] = report
+                continue
+            }
+            if existing.status == .up, report.status != .up { continue }
+            if report.status == existing.status, report.at < existing.at { continue }
+            best[report.commandID] = report
+        }
+        let values = best.values.sorted { $0.at < $1.at }
+        return values.isEmpty ? nil : values
+    }
+}
+
+enum SentRevision {
+    /// A resend or an edit is a new command. The previous wake line does not belong to it.
+    static func applying(_ command: RemoteAlarmCommand, alarm: Alarm, to item: SentAlarm) -> SentAlarm {
+        var row = SentAlarmEdit.replacing(item, with: alarm)
+        row.latestCommandID = command.id
+        row.acknowledgedCommandID = nil
+        row.wakeStatus = nil
+        row.wakeStatusAt = nil
+        return row
+    }
+}
+
+enum WakeTrackingReset {
+    /// A newer command for the same alarm must be allowed to ring and report again.
+    static func removingSuperseded(alarmID: UUID, commandID: UUID, from tracking: [WakeTracking]) -> [WakeTracking] {
+        tracking.filter { !($0.alarmID == alarmID && $0.commandID != commandID) }
     }
 }
 

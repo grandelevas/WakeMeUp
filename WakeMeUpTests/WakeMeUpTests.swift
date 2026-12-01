@@ -1303,6 +1303,140 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
     }
 
+    func testAResendSurvivesAStaleGrantSaveAndRingsAgain() throws {
+        let sender = Participant(id: UUID(), displayName: "Mateusz")
+        let akhi = Participant(id: UUID(), displayName: "Akhi")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/abc",
+            secret: "s",
+            owner: sender,
+            grantee: akhi,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        let alarmID = UUID()
+        let firstID = UUID()
+        let revisedID = UUID()
+        let past = Date(timeIntervalSince1970: 1_700_000_000)
+        let future = Date(timeIntervalSince1970: 1_800_000_000)
+        let original = RemoteAlarmCommand(
+            id: firstID,
+            grantID: grant.id,
+            senderID: sender.id,
+            recipientID: akhi.id,
+            action: .upsert,
+            createdAt: past,
+            alarm: Alarm(
+                id: alarmID,
+                schedule: .wallClock(hour: 7, minute: 0, repeatDays: []),
+                label: "Alarm",
+                soundID: "classic",
+                snoozeEnabled: true,
+                snoozeMinutes: 9,
+                isEnabled: true,
+                groupID: nil,
+                songLink: nil,
+                firesOnceAt: past,
+                origin: .local,
+                resumeWhenGroupEnables: nil
+            ),
+            alarmID: alarmID,
+            enabled: true
+        )
+        var revisedAlarm = original.alarm!
+        revisedAlarm.schedule = .wallClock(hour: 12, minute: 40, repeatDays: [])
+        revisedAlarm.firesOnceAt = future
+        let revised = RemoteAlarmCommand(
+            id: revisedID,
+            grantID: grant.id,
+            senderID: sender.id,
+            recipientID: akhi.id,
+            action: .upsert,
+            createdAt: future,
+            alarm: revisedAlarm,
+            alarmID: alarmID,
+            enabled: true
+        )
+        let staleSave = CommandJournal.merging([original], with: [original])
+        let kept = CommandJournal.merging(staleSave, with: [original, revised])
+        XCTAssertEqual(kept.map(\.id), [firstID, revisedID])
+        XCTAssertEqual(CommandJournal.merging([original, revised], with: [original]).map(\.id), [firstID, revisedID])
+
+        var client = grant
+        client.deliveredCommandIDs = nil
+        var server = grant
+        server.deliveredCommandIDs = [firstID]
+        let mergedGrant = GrantWriteMerge.merging(client: client, server: server)
+        XCTAssertEqual(Set(mergedGrant.deliveredCommandIDs ?? []), [firstID])
+
+        let decision = RemoteCommandGate.partition(
+            commands: [original, revised],
+            applied: [firstID],
+            sealExisting: false
+        )
+        XCTAssertEqual(decision.apply.map(\.id), [revisedID])
+        var library = AlarmLibrary()
+        try RemoteCommandApplier.apply(command: revised, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.schedule.hour, 12)
+        XCTAssertEqual(library.alarm(alarmID)?.schedule.minute, 40)
+        XCTAssertEqual(library.alarm(alarmID)?.firesOnceAt, future)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, true)
+
+        let tracking = WakeTracking(
+            alarmID: alarmID,
+            commandID: firstID,
+            senderID: sender.id,
+            firedAt: past,
+            snoozeCount: 0,
+            dismissedAt: past,
+            reported: .asleep
+        )
+        XCTAssertTrue(WakeTrackingReset.removingSuperseded(alarmID: alarmID, commandID: revisedID, from: [tracking]).isEmpty)
+
+        var sent = SentAlarm(
+            alarm: original.alarm!,
+            recipientID: akhi.id,
+            recipientName: "Akhi",
+            sentAt: past,
+            commandID: firstID,
+            wakeStatus: .asleep,
+            wakeStatusAt: past,
+            latestCommandID: firstID,
+            acknowledgedCommandID: firstID
+        )
+        sent = SentRevision.applying(revised, alarm: revisedAlarm, to: sent)
+        XCTAssertNil(sent.wakeStatus)
+        XCTAssertNil(sent.acknowledgedCommandID)
+        XCTAssertEqual(sent.latestCommandID, revisedID)
+        let oldReport = WakeReport(
+            id: UUID(),
+            commandID: firstID,
+            alarmID: alarmID,
+            reporterID: akhi.id,
+            reporterName: "Akhi",
+            status: .asleep,
+            at: past
+        )
+        XCTAssertTrue(WakeStatusApply.changes(reports: [oldReport], sent: [sent]) { _ in "Akhi" }.isEmpty)
+    }
+
+    func testSentAlarmRowFitsOnTwoLines() {
+        XCTAssertEqual(
+            SentAlarmRowText.detail(label: "Alarm", when: "wt., 1 gru", recipient: "dla Akhi"),
+            "Alarm · wt., 1 gru · dla Akhi"
+        )
+        XCTAssertEqual(
+            SentAlarmRowText.status(delivery: "Czeka na dostarczenie", wake: "Jeszcze śpi"),
+            "Czeka na dostarczenie · Jeszcze śpi"
+        )
+        XCTAssertNil(SentAlarmRowText.status(delivery: nil, wake: "   "))
+        XCTAssertEqual(SentAlarmRowText.status(delivery: "Waiting", wake: nil), "Waiting")
+    }
+
     func testWhatsNewAppearsOnlyAfterTheBuildChanges() {
         let name = "wakito.tests.release-notes"
         let defaults = UserDefaults(suiteName: name)!
