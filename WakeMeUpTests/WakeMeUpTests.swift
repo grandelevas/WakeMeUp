@@ -1357,6 +1357,60 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
     }
 
+    func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
+        XCTAssertEqual(SpokenTimeAudio.renderTimeoutSeconds, 4)
+        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
+        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: nil, usable: true))
+        XCTAssertEqual(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: true), "spoken-a.caf")
+        XCTAssertFalse(AlarmSoundCheck.isUsable(
+            filename: "spoken-a.m4a",
+            exists: true,
+            byteCount: 2_000,
+            duration: 2,
+            readable: true,
+            supportedEncoding: true
+        ))
+        XCTAssertFalse(AlarmSoundCheck.isUsable(
+            filename: "spoken-a.caf",
+            exists: true,
+            byteCount: 2_000,
+            duration: 31,
+            readable: true,
+            supportedEncoding: true
+        ))
+        XCTAssertFalse(AlarmSoundCheck.isUsable(
+            filename: "spoken-a.caf",
+            exists: true,
+            byteCount: 2_000,
+            duration: 2,
+            readable: true,
+            supportedEncoding: false
+        ))
+        XCTAssertTrue(AlarmSoundCheck.isUsable(
+            filename: "spoken-a.caf",
+            exists: true,
+            byteCount: 2_000,
+            duration: 8,
+            readable: true,
+            supportedEncoding: true
+        ))
+        let parent = UUID()
+        let other = UUID()
+        let reserved: Set<UUID> = [parent, other]
+        XCTAssertNil(SpokenTimePlan.companionID(parent: parent, offsetMinutes: 0, reserved: reserved))
+        let companion = SpokenTimePlan.companionID(parent: parent, offsetMinutes: 5, reserved: reserved)
+        XCTAssertNotNil(companion)
+        XCTAssertNotEqual(companion, parent)
+        XCTAssertFalse(reserved.contains(companion!))
+        let enabled = [parent, other]
+        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: [parent]), [other])
+        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: nil), enabled)
+        XCTAssertEqual(
+            AlarmScheduleHeal.ids(changed: [parent], missing: [parent, other]),
+            [parent, other]
+        )
+    }
+
     func testAResendSurvivesAStaleGrantSaveAndRingsAgain() throws {
         let sender = Participant(id: UUID(), displayName: "Mateusz")
         let akhi = Participant(id: UUID(), displayName: "Akhi")

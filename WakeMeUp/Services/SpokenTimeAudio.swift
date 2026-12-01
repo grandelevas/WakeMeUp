@@ -14,6 +14,7 @@ enum SpokenTimeChain {
         }
         let language = Locale.current.language.languageCode?.identifier ?? "en"
         let directory = try? SoundFiles.librarySoundsDirectory()
+        var reserved = Set(alarms.map(\.id))
         var filenames: [UUID: String] = [:]
         var companions: [UUID: [Alarm]] = [:]
         var keep = Set<String>()
@@ -34,12 +35,15 @@ enum SpokenTimeChain {
                 } else {
                     false
                 }
-                let id = SpokenTimePlan.alarmID(parent: alarm.id, offsetMinutes: slot.offsetMinutes)
-                if wrote {
+                let id = slot.isPrimary
+                    ? alarm.id
+                    : SpokenTimePlan.companionID(parent: alarm.id, offsetMinutes: slot.offsetMinutes, reserved: reserved)
+                if wrote, let id {
                     filenames[id] = name
                     keep.insert(name)
                 }
-                if !slot.isPrimary {
+                if let id, !slot.isPrimary {
+                    reserved.insert(id)
                     copies.append(shifted(alarm, slot: slot, id: id))
                 }
             }
@@ -65,16 +69,23 @@ enum SpokenTimeChain {
 }
 
 enum SpokenTimeAudio {
-    /// Writes a short CAF: a slice of the alarm tone, then the spoken time. Nil means keep the plain tone.
+    /// A stuck synthesizer must not hold up scheduling. Four seconds is enough for a short clock phrase.
+    static let renderTimeoutSeconds: TimeInterval = 4
+    /// 'lpcm', 'ima4', and 'ulaw'. AlarmKit plays these and rejects other encodings.
+    static let supportedFormatIDs: Set<Int> = [0x6C70636D, 0x696D6134, 0x756C6177]
+
+    /// Writes a short CAF: a slice of the alarm tone, then the spoken time. False means keep the plain tone.
     static func render(
         phrase: String,
         languageCode: String,
         toneURL: URL?,
         destination: URL
     ) async -> Bool {
-        if FileManager.default.fileExists(atPath: destination.path),
-           (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) ?? 0 > 0 {
+        if isPlayable(destination) {
             return true
+        }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try? FileManager.default.removeItem(at: destination)
         }
         guard let speech = await speechBuffer(phrase: phrase, languageCode: languageCode) else { return false }
         let format = outputFormat
@@ -90,10 +101,40 @@ enum SpokenTimeAudio {
             let file = try AVAudioFile(forWriting: destination, settings: fileSettings, commonFormat: .pcmFormatInt16, interleaved: true)
             guard let ready = convert(mixed, to: file.processingFormat) else { return false }
             try file.write(from: ready)
-            return true
+            return isPlayable(destination)
         } catch {
             return false
         }
+    }
+
+    /// AlarmKit accepts caf, aiff, and wav: linear PCM, IMA4, or µ-law, at most 30 seconds.
+    static func isPlayable(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0 else {
+            return AlarmSoundCheck.isUsable(
+                filename: name,
+                exists: FileManager.default.fileExists(atPath: url.path),
+                byteCount: bytes,
+                duration: nil,
+                readable: false,
+                supportedEncoding: false
+            )
+        }
+        let formatID = (file.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.intValue
+            ?? (file.fileFormat.settings[AVFormatIDKey] as? Int)
+            ?? 0
+        let supported = SpokenTimeAudio.supportedFormatIDs.contains(formatID)
+        let rate = file.processingFormat.sampleRate
+        let duration = rate > 0 ? Double(file.length) / rate : 0
+        return AlarmSoundCheck.isUsable(
+            filename: name,
+            exists: true,
+            byteCount: bytes,
+            duration: duration,
+            readable: true,
+            supportedEncoding: supported
+        )
     }
 
     static func removeStale(in directory: URL, keeping: Set<String>) {
@@ -120,21 +161,23 @@ enum SpokenTimeAudio {
     }
 
     private static func speechBuffer(phrase: String, languageCode: String) async -> AVAudioPCMBuffer? {
-        let utterance = AVSpeechUtterance(string: phrase)
-        utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         let box = SpeechBox()
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
-            box.synthesizer.write(utterance) { buffer in
-                guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
-                    box.finish()
-                    return
+            Task { @MainActor in
+                let utterance = AVSpeechUtterance(string: phrase)
+                utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
+                utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+                box.synthesizer.write(utterance) { buffer in
+                    guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
+                        box.finish()
+                        return
+                    }
+                    box.append(pcm)
                 }
-                box.append(pcm)
             }
-            Task {
-                try? await Task.sleep(for: .seconds(4))
+            Task.detached {
+                try? await Task.sleep(for: .seconds(renderTimeoutSeconds))
                 box.finish()
             }
         }
@@ -208,7 +251,9 @@ private final class SpeechBox: @unchecked Sendable {
 
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
-        pieces.append(buffer)
+        if !finished {
+            pieces.append(buffer)
+        }
         lock.unlock()
     }
 
