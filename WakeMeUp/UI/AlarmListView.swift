@@ -743,6 +743,16 @@ private struct SentAlarmRow: View {
                 }
                 .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
             }
+            Toggle(isOn: Binding(
+                get: { sent.alarm.isEnabled },
+                set: { enabled in
+                    Task { await model.setSentAlarmEnabled(commandID: sent.commandID, enabled: enabled) }
+                }
+            )) {
+                Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("sent-toggle-\(sent.commandID.uuidString)")
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("sent-alarm-\(sent.commandID.uuidString)")
@@ -761,6 +771,7 @@ private struct SentAlarmRow: View {
                         .lineLimit(1)
                 }
             }
+            .foregroundStyle(sent.alarm.isEnabled ? Color.primary : Color.secondary)
             Text(detailLine)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

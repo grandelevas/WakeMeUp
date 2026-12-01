@@ -1012,6 +1012,38 @@ enum SilentPushSubscription {
     static let sendsContentAvailable = true
 }
 
+enum SentAlarmToggle {
+    /// A switch on a sent alarm. Off leaves it in the other person's list, switched off. On schedules it again.
+    static func command(
+        sent: SentAlarm,
+        enabled: Bool,
+        senderID: UUID,
+        senderName: String?,
+        grantID: UUID,
+        now: Date,
+        calendar: Calendar
+    ) -> RemoteAlarmCommand {
+        var alarm = sent.alarm
+        alarm.isEnabled = enabled
+        if enabled {
+            alarm = OneTimeAlarmExpiry.armed(alarm, now: now, calendar: calendar)
+        }
+        var command = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: grantID,
+            senderID: senderID,
+            recipientID: sent.recipientID,
+            action: .setEnabled,
+            createdAt: now,
+            alarm: alarm,
+            alarmID: alarm.id,
+            enabled: enabled
+        )
+        command.senderName = senderName
+        return command
+    }
+}
+
 enum SentAlarmEdit {
     /// A group send is several rows. Editing one of them changes every row in that group.
     static func targets(in sent: [SentAlarm], commandID: UUID) -> [SentAlarm] {
@@ -1083,10 +1115,22 @@ enum RemoteCommandApplier {
             guard existing.origin.isOwned(by: command.senderID) else { throw ApplyError.notOwnedBySender }
             library.delete(id: alarmID)
         case .setEnabled:
-            guard let alarmID = command.alarmID, let enabled = command.enabled else {
+            guard let alarmID = command.alarmID ?? command.alarm?.id, let enabled = command.enabled else {
                 throw ApplyError.invalidPayload
             }
-            guard let existing = library.alarm(alarmID) else { throw ApplyError.missingAlarm }
+            if library.alarm(alarmID) == nil {
+                guard enabled, var alarm = command.alarm else { return }
+                alarm.id = alarmID
+                alarm.isEnabled = true
+                alarm.origin = .remote(
+                    senderID: command.senderID,
+                    senderName: senderName,
+                    commandID: command.id
+                )
+                library.upsert(OneTimeAlarmExpiry.armed(alarm, now: .now, calendar: .current))
+                return
+            }
+            guard let existing = library.alarm(alarmID) else { return }
             guard existing.origin.isOwned(by: command.senderID) else { throw ApplyError.notOwnedBySender }
             library.setEnabled(enabled, alarmID: alarmID)
             if enabled, let current = library.alarm(alarmID) {

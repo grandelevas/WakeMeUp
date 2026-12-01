@@ -1454,6 +1454,70 @@ final class AppModel {
         )
     }
 
+    func setSentAlarmEnabled(commandID: UUID, enabled: Bool) async {
+        let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
+        var missing: [String] = []
+        for sent in targets {
+            guard let cloudKit, let grant = grantForRecipient(sent.recipientID) else {
+                missing.append(sent.recipientName)
+                continue
+            }
+            let writingAsOwner = grant.owner.id == snapshot.profile.id
+            var command = SentAlarmToggle.command(
+                sent: sent,
+                enabled: enabled,
+                senderID: snapshot.profile.id,
+                senderName: PersonName.nonempty(snapshot.profile.displayName),
+                grantID: grant.id,
+                now: .now,
+                calendar: .current
+            )
+            command.senderUserRecordName = await cloudKit.currentUserRecordName()
+            let alarm = command.alarm ?? sent.alarm
+            do {
+                if writingAsOwner {
+                    guard grant.grantee?.id == sent.recipientID else { throw PermissionError.notAllowed }
+                } else {
+                    _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: sent.recipientID)
+                }
+                try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
+                rememberOutgoing(
+                    command: command,
+                    alarm: alarm,
+                    grant: grant,
+                    recipientID: sent.recipientID,
+                    friendGroup: nil,
+                    replacingCommandID: sent.commandID,
+                    immediately: false,
+                    installed: nil,
+                    queued: false
+                )
+            } catch {
+                let kind = ShareFailureKind.classify(error)
+                if kind == .network || kind == .timedOut {
+                    rememberOutgoing(
+                        command: command,
+                        alarm: alarm,
+                        grant: grant,
+                        recipientID: sent.recipientID,
+                        friendGroup: nil,
+                        replacingCommandID: sent.commandID,
+                        immediately: false,
+                        installed: nil,
+                        queued: true
+                    )
+                    continue
+                }
+                unreachableGrantIDs.insert(grant.id)
+                reportCloud(error)
+            }
+        }
+        if !missing.isEmpty {
+            statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
+            statusNotice = String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", "))
+        }
+    }
+
     func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
         let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
         var missing: [String] = []
@@ -1593,11 +1657,26 @@ final class AppModel {
 
     func stopRinging() async {
         guard let id = ringingAlarmID else { return }
-        noteRemoteAlarmDismissed(id)
+        await dismissAlarm(id, speak: true)
+    }
+
+    /// AlarmKit's stop button already stopped the alarm and will speak. This only updates the in-app state.
+    func dismissAlarmFromSystem(_ id: UUID) async {
+        await dismissAlarm(id, speak: false)
+    }
+
+    private func dismissAlarm(_ id: UUID, speak: Bool) async {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        noteRemoteAlarmDismissed(parent)
         await coordinator.stop(id: id)
-        notifyStoppedAlarm(id)
-        retireOneTimeAlarms(rungIDs: [id])
-        ringingAlarmID = nil
+        notifyStoppedAlarm(parent)
+        retireOneTimeAlarms(rungIDs: [parent])
+        if ringingAlarmID == id || ringingAlarmID == parent {
+            ringingAlarmID = nil
+        }
+        if speak {
+            await SpokenTimeSpeaker.speakCurrentTimeIfEnabled()
+        }
     }
 
     func snoozeRinging() async {

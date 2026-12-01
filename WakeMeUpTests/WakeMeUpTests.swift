@@ -1357,58 +1357,139 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
     }
 
-    func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
-        XCTAssertEqual(SpokenTimeAudio.renderTimeoutSeconds, 4)
-        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
-        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: nil, usable: true))
-        XCTAssertEqual(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: true), "spoken-a.caf")
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.m4a",
-            exists: true,
-            byteCount: 2_000,
-            duration: 2,
-            readable: true,
-            supportedEncoding: true
-        ))
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 31,
-            readable: true,
-            supportedEncoding: true
-        ))
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 2,
-            readable: true,
-            supportedEncoding: false
-        ))
-        XCTAssertTrue(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 8,
-            readable: true,
-            supportedEncoding: true
-        ))
+    func testTheTimeIsSpokenOnlyAfterStopAndTheAppStaysInTheBackground() {
+        XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
+        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: false, action: .stop))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 42))!
+        XCTAssertEqual(SpokenTimePlan.currentPhrase(at: morning, languageCode: "pl", calendar: calendar), "Jest 6:42")
+        XCTAssertEqual(SpokenTimePlan.currentPhrase(at: morning, languageCode: "en", calendar: calendar), "It's 6:42 AM")
         let parent = UUID()
-        let other = UUID()
-        let reserved: Set<UUID> = [parent, other]
-        XCTAssertNil(SpokenTimePlan.companionID(parent: parent, offsetMinutes: 0, reserved: reserved))
-        let companion = SpokenTimePlan.companionID(parent: parent, offsetMinutes: 5, reserved: reserved)
-        XCTAssertNotNil(companion)
-        XCTAssertNotEqual(companion, parent)
-        XCTAssertFalse(reserved.contains(companion!))
-        let enabled = [parent, other]
-        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: [parent]), [other])
-        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: nil), enabled)
-        XCTAssertEqual(
-            AlarmScheduleHeal.ids(changed: [parent], missing: [parent, other]),
-            [parent, other]
+        let alarm = Alarm(
+            id: parent,
+            schedule: .wallClock(hour: 6, minute: 30, repeatDays: [.monday]),
+            label: "Morning",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
         )
+        let copies = SpokenTimeRepeats.companions(for: alarm, reserved: [parent], now: morning, calendar: calendar)
+        XCTAssertEqual(copies.count, SpokenTimePlan.repeatCount - 1)
+        XCTAssertFalse(copies.contains { $0.id == parent })
+        XCTAssertEqual(copies.first?.soundID, "classic")
+        XCTAssertEqual(
+            SpokenTimePlan.staleNames(existing: ["spoken-old.caf", "classic.wav"], keeping: []),
+            ["spoken-old.caf"]
+        )
+    }
+
+    func testSwitchingOffASentAlarmDisablesItOnTheOtherPhone() throws {
+        let sender = Participant(id: UUID(), displayName: "Mateusz")
+        let akhi = Participant(id: UUID(), displayName: "Akhi")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/abc",
+            secret: "s",
+            owner: sender,
+            grantee: akhi,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        let alarmID = UUID()
+        let past = Date(timeIntervalSince1970: 1_700_000_000)
+        let alarm = Alarm(
+            id: alarmID,
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: []),
+            label: "Alarm",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            firesOnceAt: past,
+            origin: .remote(senderID: sender.id, senderName: "Mateusz", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        var library = AlarmLibrary()
+        library.upsert(alarm)
+        let sent = SentAlarm(
+            alarm: alarm,
+            recipientID: akhi.id,
+            recipientName: "Akhi",
+            sentAt: past,
+            commandID: UUID(),
+            latestCommandID: UUID(),
+            acknowledgedCommandID: UUID()
+        )
+        let off = SentAlarmToggle.command(
+            sent: sent,
+            enabled: false,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past,
+            calendar: .current
+        )
+        XCTAssertEqual(off.action, .setEnabled)
+        XCTAssertEqual(off.enabled, false)
+        XCTAssertTrue(CollaborationPause.shouldApply(action: off.action, alarmID: alarmID, paused: true, alreadyOnPhone: []))
+        try RemoteCommandApplier.apply(command: off, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, false)
+        XCTAssertNotNil(library.alarm(alarmID))
+        let waiting = SentRevision.applying(off, alarm: off.alarm!, to: sent)
+        XCTAssertEqual(waiting.alarm.isEnabled, false)
+        XCTAssertNil(waiting.acknowledgedCommandID)
+        XCTAssertEqual(SentDelivery.status(latest: waiting.latestCommandID, acknowledged: waiting.acknowledgedCommandID), .waiting)
+
+        let on = SentAlarmToggle.command(
+            sent: waiting,
+            enabled: true,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past.addingTimeInterval(60),
+            calendar: .current
+        )
+        try RemoteCommandApplier.apply(command: on, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, true)
+
+        library.delete(id: alarmID)
+        try RemoteCommandApplier.apply(command: on, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, true)
+        let disableMissing = SentAlarmToggle.command(
+            sent: sent,
+            enabled: false,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past,
+            calendar: .current
+        )
+        library.delete(id: alarmID)
+        try RemoteCommandApplier.apply(command: disableMissing, grant: grant, library: &library)
+        XCTAssertNil(library.alarm(alarmID))
+
+        let group = UUID()
+        var other = sent
+        other.alarm.id = UUID()
+        other.commandID = UUID()
+        other.recipientID = UUID()
+        other.friendGroupID = group
+        var grouped = sent
+        grouped.friendGroupID = group
+        XCTAssertEqual(SentAlarmEdit.targets(in: [grouped, other], commandID: grouped.commandID).count, 2)
     }
 
     func testADisabledAlarmCancelsOrphanedFiveMinuteRepeats() {
