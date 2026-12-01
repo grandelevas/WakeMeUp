@@ -2,8 +2,11 @@ import CloudKit
 import Foundation
 import Network
 import Observation
+import os
 import UIKit
 import UserNotifications
+
+let remoteLog = Logger(subsystem: "com.grandelevas.wakemeup", category: "RemoteSync")
 
 struct UserFacingError: Equatable {
     var summary: String
@@ -104,6 +107,8 @@ final class AppModel {
     )
     private var started = false
     private var refreshing = false
+    /// A refresh that starts while one is already running must not be dropped.
+    private var refreshAgain = false
     private var pathMonitor: NWPathMonitor?
     private var acceptingReturn = false
     /// Grants whose commands already on the server must not become alarms.
@@ -881,9 +886,20 @@ final class AppModel {
     }
 
     func refreshRemote() async {
-        guard let cloudKit, !refreshing else { return }
+        guard let cloudKit else { return }
+        if refreshing {
+            refreshAgain = true
+            remoteLog.error("refresh already running; another pass is queued")
+            return
+        }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            if refreshAgain {
+                refreshAgain = false
+                Task { await self.refreshRemote() }
+            }
+        }
         dropSelfAuthoredAlarms()
         retireOneTimeAlarms()
         retireCalendarAlarms()
@@ -921,6 +937,7 @@ final class AppModel {
                 applied: Set(applied),
                 sealExisting: sealExisting
             )
+            remoteLog.error("refresh grant \(grant.id.uuidString, privacy: .public) asOwner \(asOwner ? "yes" : "no", privacy: .public) commands \(commands.count, privacy: .public) fresh \(decision.apply.count, privacy: .public) seal \(decision.seal.count, privacy: .public)")
             applied.append(contentsOf: decision.seal)
             let alreadyOnPhone = Set(library.alarms.map(\.id))
             var acknowledged: [UUID] = []
@@ -929,6 +946,7 @@ final class AppModel {
                 var command = command
                 let mine = snapshot.profile.id
                 guard IncomingCommandPolicy.shouldApply(command: command, profileID: mine) else {
+                    remoteLog.error("skip command \(command.id.uuidString, privacy: .public) reason=own-outgoing")
                     applied.append(command.id)
                     continue
                 }
@@ -943,6 +961,7 @@ final class AppModel {
                     paused: paused,
                     alreadyOnPhone: alreadyOnPhone
                 ) {
+                    remoteLog.error("skip command \(command.id.uuidString, privacy: .public) reason=paused alarm \(command.alarm?.id.uuidString ?? command.alarmID?.uuidString ?? "-", privacy: .public)")
                     // A "wake now" must not fire after the pause ends. A scheduled alarm waits.
                     if command.action == .triggerNow {
                         applied.append(command.id)
@@ -981,10 +1000,15 @@ final class AppModel {
                     if (command.action == .upsert || command.action == .triggerNow), let alarm = command.alarm {
                         notices.append(RemoteAlarmNotice.text(sender: PersonName.senderName(command: command, grant: updated), schedule: alarm.schedule))
                     }
+                    let alarmID = command.alarm?.id ?? command.alarmID
+                    let onPhone = alarmID.map { alreadyOnPhone.contains($0) } ?? false
+                    let fire = command.alarm.flatMap { AlarmSystemSchedule.fixedDate(for: $0) }?.formatted(date: .abbreviated, time: .shortened) ?? "none"
                     do {
                         try RemoteCommandApplier.apply(command: command, grant: updated, library: &library)
                         acknowledged.append(command.id)
+                        remoteLog.error("apply command \(command.id.uuidString, privacy: .public) alarm \(alarmID?.uuidString ?? "-", privacy: .public) onPhone \(onPhone ? "yes" : "no", privacy: .public) fire \(fire, privacy: .public)")
                     } catch {
+                        remoteLog.error("reject command \(command.id.uuidString, privacy: .public) \(String(describing: error), privacy: .public)")
                         // A rejected command is still remembered so it is not applied again.
                     }
                 }
@@ -993,7 +1017,10 @@ final class AppModel {
             if !acknowledged.isEmpty {
                 do {
                     try await cloudKit.acknowledge(acknowledged, on: updated, asOwner: asOwner)
+                    let ackedIDs = acknowledged.map(\.uuidString).joined(separator: ",")
+                    remoteLog.error("ack \(ackedIDs, privacy: .public) grant \(updated.id.uuidString, privacy: .public)")
                 } catch {
+                    remoteLog.error("ack failed grant \(updated.id.uuidString, privacy: .public) \(error.localizedDescription, privacy: .public)")
                     let retry = Set(acknowledged)
                     applied.removeAll { id in
                         guard retry.contains(id) else { return false }
@@ -1029,6 +1056,15 @@ final class AppModel {
                 for index in $0.sentAlarms.indices {
                     guard let latest = $0.sentAlarms[index].latestCommandID, acked.contains(latest) else { continue }
                     $0.sentAlarms[index].acknowledgedCommandID = latest
+                }
+                let appliedNow = Set(acknowledged)
+                for command in decision.apply where appliedNow.contains(command.id) {
+                    guard let alarmID = command.alarm?.id ?? command.alarmID else { continue }
+                    $0.wakeTracking = WakeTrackingReset.removingSuperseded(
+                        alarmID: alarmID,
+                        commandID: command.id,
+                        from: $0.wakeTracking
+                    )
                 }
             }
         }
@@ -1441,9 +1477,7 @@ final class AppModel {
         if let replacingCommandID {
             update { snapshot in
                 guard let index = snapshot.sentAlarms.firstIndex(where: { $0.commandID == replacingCommandID }) else { return }
-                var row = SentAlarmEdit.replacing(snapshot.sentAlarms[index], with: alarm)
-                row.latestCommandID = command.id
-                row.acknowledgedCommandID = nil
+                let row = SentRevision.applying(command, alarm: alarm, to: snapshot.sentAlarms[index])
                 snapshot.sentAlarms[index] = row
                 snapshot.pendingOutbox = queued
                     ? PendingDelivery.enqueue(command, into: snapshot.pendingOutbox)

@@ -84,6 +84,19 @@ enum AlarmRepeatCaption {
     }
 }
 
+enum SentAlarmRowText {
+    static let separator = " · "
+
+    static func detail(label: String, when: String, recipient: String) -> String {
+        [label, when, recipient].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: separator)
+    }
+
+    static func status(delivery: String?, wake: String?) -> String? {
+        let parts = [delivery, wake].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: separator)
+    }
+}
+
 enum SentAlarmResend {
     /// A one-time alarm whose moment has passed can be sent again. Repeating alarms stay as they are.
     static func isDue(_ item: SentAlarm, now: Date) -> Bool {

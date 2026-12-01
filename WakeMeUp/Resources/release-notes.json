@@ -11,13 +11,15 @@
           "features": [
             "A one-time alarm can be set on a calendar date, and an alarm for someone else uses the same editor.",
             "Send again is a small tile. It sends that alarm again and shows Waiting. Tapping the row still opens the editor.",
-        "A sent alarm shows Delivered or Waiting, and a change arrives in the background.",
-        "An alarm says the time out loud, including each ring five minutes later if you have not stopped it."
-      ],
+            "A sent alarm shows Delivered or Waiting, and a change arrives in the background.",
+            "An alarm says the time out loud, including each ring five minutes later if you have not stopped it."
+          ],
           "fixes": [
             "Only the person who paused collaboration can resume it.",
             "A notification names the person who set the alarm, not the recipient.",
-            "Saving a recording that is already in iCloud updates it instead of showing an error."
+            "Saving a recording that is already in iCloud updates it instead of showing an error.",
+            "A sent alarm sits on one row: the time, two short lines, and Send again on the right.",
+            "Editing or sending an alarm again reaches the other phone, even after that one-time alarm already rang."
           ]
         },
         "pl": {
@@ -27,13 +29,15 @@
           "features": [
             "Alarm jednorazowy można ustawić na konkretny dzień w kalendarzu, a alarm dla innej osoby używa tego samego edytora.",
             "Wyślij ponownie to mały kafelek. Wysyła ten alarm jeszcze raz i pokazuje Czeka na dostarczenie. Dotknięcie wiersza nadal otwiera edytor.",
-        "Wysłany alarm pokazuje Dostarczono albo Czeka na dostarczenie, a zmiana dociera w tle.",
-        "Alarm mówi godzinę na głos, także przy kolejnym dzwonku co pięć minut, jeśli go nie wyłączysz."
-      ],
+            "Wysłany alarm pokazuje Dostarczono albo Czeka na dostarczenie, a zmiana dociera w tle.",
+            "Alarm mówi godzinę na głos, także przy kolejnym dzwonku co pięć minut, jeśli go nie wyłączysz."
+          ],
           "fixes": [
             "Wstrzymaną współpracę wznawia tylko osoba, która ją wstrzymała.",
             "Powiadomienie podaje imię osoby, która ustawiła alarm, a nie odbiorcy.",
-            "Zapis nagrania, które już jest w iCloud, aktualizuje je zamiast pokazywać błąd."
+            "Zapis nagrania, które już jest w iCloud, aktualizuje je zamiast pokazywać błąd.",
+            "Wysłany alarm mieści się w jednym wierszu: godzina, dwie krótkie linie i Wyślij ponownie po prawej.",
+            "Zmiana albo ponowne wysłanie alarmu dociera do drugiej osoby, także gdy jednorazowy alarm już zadzwonił."
           ]
         }
       }
