@@ -55,7 +55,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any]
     ) async -> UIBackgroundFetchResult {
-        if let model = await MainActor.run(body: { AppRuntime.model }) {
+        let model = await MainActor.run(body: { AppRuntime.model })
+        let modelState = model == nil ? "missing" : "ready"
+        remoteLog.error("silent push received model=\(modelState, privacy: .public)")
+        if let model {
             await model.refreshRemote()
         }
         return .newData

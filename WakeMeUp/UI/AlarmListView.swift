@@ -48,6 +48,9 @@ struct AlarmListView: View {
                 }
             }
             .navigationTitle("alarms.title")
+            .onAppear {
+                Task { await model.refreshRemote() }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
