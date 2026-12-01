@@ -148,6 +148,24 @@ final class AlarmKitEngine {
         try? manager.stop(id: id)
     }
 
+    /// Removes every 5-minute repeat for this occurrence, including ids the app has forgotten.
+    func cancelChain(of id: UUID, stopParent: Bool) {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        if stopParent {
+            stop(id: parent)
+        }
+        RepeatSuppression.record(parent)
+        var companions = AlarmKitRoster.chainIDs(parent: parent)
+        companions.formUnion(SpokenTimeFamily.companions(of: parent))
+        for companion in companions {
+            stop(id: companion)
+            cancel(id: companion)
+        }
+        var map = SpokenTimeFamily.load()
+        map[parent] = nil
+        SpokenTimeFamily.save(map)
+    }
+
     func snooze(id: UUID) {
         try? manager.countdown(id: id)
     }
@@ -166,12 +184,19 @@ final class AlarmKitEngine {
     /// AlarmKit publishes on an arbitrary executor. The caller applies the sets on the main actor.
     func observe(_ onUpdate: @escaping @MainActor (_ alerting: Set<UUID>, _ countingDown: Set<UUID>) -> Void) async {
         let updates = manager.alarmUpdates
+        var previousAlerting: Set<UUID> = []
         for await alarms in updates {
-            let alerting = Set(alarms.compactMap { alarm -> UUID? in
-                guard alarm.state == .alerting else { return nil }
-                return SpokenTimeFamily.parent(of: alarm.id) ?? alarm.id
-            })
-            let countingDown = Set(Self.countingDownIDs(in: alarms).map { SpokenTimeFamily.parent(of: $0) ?? $0 })
+            let rawAlerting = Set(alarms.compactMap { $0.state == .alerting ? $0.id : nil })
+            let rawCountdown = Self.countingDownIDs(in: alarms)
+            let dismissed = previousAlerting.subtracting(rawAlerting).subtracting(rawCountdown)
+            previousAlerting = rawAlerting
+            if !dismissed.isEmpty {
+                for id in dismissed {
+                    cancelChain(of: id, stopParent: false)
+                }
+            }
+            let alerting = Set(rawAlerting.map { SpokenTimeFamily.parent(of: $0) ?? $0 })
+            let countingDown = Set(rawCountdown.map { SpokenTimeFamily.parent(of: $0) ?? $0 })
             await MainActor.run {
                 onUpdate(alerting, countingDown)
             }
@@ -470,8 +495,24 @@ final class AlarmCoordinator {
     }
 
     func sync(alarms: [Alarm], customSounds: [CustomSound], speakTime: Bool) async -> String? {
-        for id in SpokenTimeFamily.allCompanionIDs() where !alarms.contains(where: { $0.id == id }) {
-            alarmKit.cancel(id: id)
+        let includeRepeats = speakTime && !LaunchConfiguration.seedDemo
+        let keep = AlarmKitRoster.keep(
+            alarms: alarms,
+            extras: standaloneIDs,
+            suppressedUntil: RepeatSuppression.load(),
+            includeRepeats: includeRepeats,
+            now: .now,
+            calendar: .current
+        )
+        if let present = alarmKit.scheduledIDs() {
+            let orphans = AlarmKitRoster.unexpected(present: present, keep: keep)
+            if !orphans.isEmpty {
+                alarmLog.error("cancelling \(orphans.count, privacy: .public) AlarmKit alarms that are no longer enabled")
+            }
+            for id in orphans {
+                alarmKit.cancel(id: id)
+                alarmKitIDs.remove(id)
+            }
         }
         let failure = await schedulePrimaries(alarms, customSounds: customSounds)
         guard speakTime, !LaunchConfiguration.seedDemo else {
@@ -488,7 +529,7 @@ final class AlarmCoordinator {
         let reserved = Set(alarms.map(\.id))
         for (parent, copies) in spoken.companions {
             var scheduled: [UUID] = []
-            for copy in copies where !reserved.contains(copy.id) {
+            for copy in copies where !reserved.contains(copy.id) && keep.contains(copy.id) {
                 let name = SpokenTimeUpgrade.soundName(
                     candidate: spoken.filenames[copy.id],
                     usable: playableSpokenFile(spoken.filenames[copy.id])
@@ -582,16 +623,8 @@ final class AlarmCoordinator {
     }
 
     func stop(id: UUID) async {
-        let parent = SpokenTimeFamily.parent(of: id) ?? id
-        alarmKit.stop(id: parent)
-        for companion in SpokenTimeFamily.companions(of: parent) {
-            alarmKit.stop(id: companion)
-            alarmKit.cancel(id: companion)
-        }
-        var map = SpokenTimeFamily.load()
-        map[parent] = nil
-        SpokenTimeFamily.save(map)
-        await notifications.cancel(id: parent)
+        alarmKit.cancelChain(of: id, stopParent: true)
+        await notifications.cancel(id: SpokenTimeFamily.parent(of: id) ?? id)
     }
 
     func snooze(_ alarm: Alarm, customSounds: [CustomSound]) async {
