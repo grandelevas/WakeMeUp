@@ -53,14 +53,18 @@ final class AlarmKitEngine {
 
     /// Schedules a full-screen AlarmKit alarm. A missing custom sound retries with the system sound.
     /// This does not schedule a notification.
-    func schedule(_ alarm: Alarm, customSounds: [CustomSound]) async -> AlarmKitAttempt {
+    func schedule(
+        _ alarm: Alarm,
+        customSounds: [CustomSound],
+        soundOverride: String? = nil
+    ) async -> AlarmKitAttempt {
         let permission = await requestAccess()
         guard permission == .authorized else {
             alarmLog.error("AlarmKit schedule skipped; authorization is \(String(describing: permission), privacy: .public)")
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
         cancel(id: alarm.id)
-        let filename = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+        let filename = soundOverride ?? SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
         let choice = AlarmSoundResolver.choose(
             preferredFilename: filename,
             present: presentSoundNames(preferred: filename)
@@ -157,8 +161,11 @@ final class AlarmKitEngine {
     func observe(_ onUpdate: @escaping @MainActor (_ alerting: Set<UUID>, _ countingDown: Set<UUID>) -> Void) async {
         let updates = manager.alarmUpdates
         for await alarms in updates {
-            let alerting = Set(alarms.compactMap { $0.state == .alerting ? $0.id : nil })
-            let countingDown = Self.countingDownIDs(in: alarms)
+            let alerting = Set(alarms.compactMap { alarm -> UUID? in
+                guard alarm.state == .alerting else { return nil }
+                return SpokenTimeFamily.parent(of: alarm.id) ?? alarm.id
+            })
+            let countingDown = Set(Self.countingDownIDs(in: alarms).map { SpokenTimeFamily.parent(of: $0) ?? $0 })
             await MainActor.run {
                 onUpdate(alerting, countingDown)
             }
@@ -299,15 +306,14 @@ final class NotificationAlarmEngine {
         center.setNotificationCategories([withSong, plain])
     }
 
-    func schedule(_ alarm: Alarm, customSounds: [CustomSound]) async {
+    func schedule(_ alarm: Alarm, customSounds: [CustomSound], soundOverride: String? = nil) async {
         guard await requestAccess() else { return }
         await cancel(id: alarm.id)
         let content = UNMutableNotificationContent()
         content.title = alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : alarm.label
         content.body = String(localized: "ringing.title")
-        content.sound = UNNotificationSound(
-            named: UNNotificationSoundName(SoundFiles.notificationName(for: alarm.soundID, customSounds: customSounds))
-        )
+        let soundName = soundOverride ?? SoundFiles.notificationName(for: alarm.soundID, customSounds: customSounds)
+        content.sound = UNNotificationSound(named: UNNotificationSoundName(soundName))
         content.categoryIdentifier = alarm.songLink == nil ? NotificationAction.categoryPlain : NotificationAction.categorySong
         content.interruptionLevel = .timeSensitive
         if let song = alarm.songLink?.url.absoluteString {
@@ -421,6 +427,14 @@ final class AlarmCoordinator {
 
     /// Re-schedules enabled alarms through AlarmKit and removes pending notification banners.
     /// Returns the first AlarmKit failure that was not replaced by the system alarm sound.
+    func markDirty() {
+        for id in alarmKitIDs {
+            alarmKit.cancel(id: id)
+        }
+        alarmKitIDs = []
+        lastSynced = []
+    }
+
     func scheduleStandalone(_ alarm: Alarm, customSounds: [CustomSound]) async -> String? {
         let attempt = await alarmKit.schedule(alarm, customSounds: customSounds)
         let delivery = AlarmDeliveryPolicy.decide(
@@ -449,19 +463,49 @@ final class AlarmCoordinator {
         standaloneIDs.remove(id)
     }
 
-    func sync(alarms: [Alarm], customSounds: [CustomSound]) async -> String? {
+    func sync(alarms: [Alarm], customSounds: [CustomSound], speakTime: Bool) async -> String? {
+        let spoken = await SpokenTimeChain.prepare(alarms: alarms.filter(\.isEnabled), customSounds: customSounds, enabled: speakTime)
+        for id in SpokenTimeFamily.allCompanionIDs() {
+            alarmKit.cancel(id: id)
+        }
+        var companions: [UUID: [UUID]] = [:]
+        if speakTime {
+            for (parent, copies) in spoken.companions {
+                var scheduled: [UUID] = []
+                for copy in copies {
+                    let name = spoken.filenames[copy.id]
+                    let attempt = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: name)
+                    if attempt.namedSoundError != nil || attempt.permission != .authorized {
+                        _ = await alarmKit.schedule(copy, customSounds: customSounds)
+                    }
+                    scheduled.append(copy.id)
+                }
+                companions[parent] = scheduled
+            }
+        }
+        SpokenTimeFamily.save(companions)
+        if let directory = try? SoundFiles.librarySoundsDirectory() {
+            SpokenTimeAudio.removeStale(in: directory, keeping: spoken.keepFiles)
+        }
         let plan = AlarmSyncPlan.make(previous: lastSynced, current: alarms)
         let byID = Dictionary(uniqueKeysWithValues: alarms.map { ($0.id, $0) })
         await notifications.cancelAllAlarmNotifications()
         for id in plan.cancel {
             alarmKit.cancel(id: id)
+            for companion in SpokenTimeFamily.companions(of: id) {
+                alarmKit.cancel(id: companion)
+            }
             alarmKitIDs.remove(id)
             notificationIDs.remove(id)
         }
         var failure: String?
         for id in plan.schedule {
             guard let alarm = byID[id] else { continue }
-            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds)
+            let attempt = await alarmKit.schedule(
+                alarm,
+                customSounds: customSounds,
+                soundOverride: spoken.filenames[alarm.id]
+            )
             let delivery = AlarmDeliveryPolicy.decide(
                 permission: attempt.permission,
                 alarmKitAvailable: true,
@@ -475,7 +519,7 @@ final class AlarmCoordinator {
             case .notificationFallback:
                 alarmKitIDs.remove(id)
                 notificationIDs.insert(id)
-                await notifications.schedule(alarm, customSounds: customSounds)
+                await notifications.schedule(alarm, customSounds: customSounds, soundOverride: spoken.filenames[alarm.id])
             case .blocked(let message):
                 alarmKitIDs.remove(id)
                 notificationIDs.remove(id)
@@ -488,8 +532,16 @@ final class AlarmCoordinator {
     }
 
     func stop(id: UUID) async {
-        alarmKit.stop(id: id)
-        await notifications.cancel(id: id)
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        alarmKit.stop(id: parent)
+        for companion in SpokenTimeFamily.companions(of: parent) {
+            alarmKit.stop(id: companion)
+            alarmKit.cancel(id: companion)
+        }
+        var map = SpokenTimeFamily.load()
+        map[parent] = nil
+        SpokenTimeFamily.save(map)
+        await notifications.cancel(id: parent)
     }
 
     func snooze(_ alarm: Alarm, customSounds: [CustomSound]) async {
@@ -501,7 +553,8 @@ final class AlarmCoordinator {
     }
 
     func alertingIDs() -> Set<UUID>? {
-        alarmKit.alertingIDs()
+        guard let ids = alarmKit.alertingIDs() else { return nil }
+        return Set(ids.map { SpokenTimeFamily.parent(of: $0) ?? $0 })
     }
 
     func countingDownIDs() -> Set<UUID>? {

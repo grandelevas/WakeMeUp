@@ -11,7 +11,8 @@
           "features": [
             "A one-time alarm can be set on a calendar date, and an alarm for someone else uses the same editor.",
             "Send again is a small tile. It sends that alarm again and shows Waiting. Tapping the row still opens the editor.",
-            "A sent alarm shows Delivered or Waiting, and a change arrives in the background."
+            "A sent alarm shows Delivered or Waiting, and a change arrives in the background.",
+            "An alarm says the time out loud, including each ring five minutes later if you have not stopped it."
           ],
           "fixes": [
             "Only the person who paused collaboration can resume it.",
@@ -28,7 +29,8 @@
           "features": [
             "Alarm jednorazowy można ustawić na konkretny dzień w kalendarzu, a alarm dla innej osoby używa tego samego edytora.",
             "Wyślij ponownie to mały kafelek. Wysyła ten alarm jeszcze raz i pokazuje Czeka na dostarczenie. Dotknięcie wiersza nadal otwiera edytor.",
-            "Wysłany alarm pokazuje Dostarczono albo Czeka na dostarczenie, a zmiana dociera w tle."
+            "Wysłany alarm pokazuje Dostarczono albo Czeka na dostarczenie, a zmiana dociera w tle.",
+            "Alarm mówi godzinę na głos, także przy kolejnym dzwonku co pięć minut, jeśli go nie wyłączysz."
           ],
           "fixes": [
             "Wstrzymaną współpracę wznawia tylko osoba, która ją wstrzymała.",

@@ -23,6 +23,17 @@ struct SettingsView: View {
                 }
             }
             appearanceSection
+            Section {
+                Toggle(isOn: Binding(
+                    get: { model.speakTime },
+                    set: { model.setSpeakTime($0) }
+                )) {
+                    Text("settings.speakTime")
+                }
+                Text("settings.speakTime.help")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section("settings.defaultSnooze") {
                 Stepper(
                     value: Binding(
