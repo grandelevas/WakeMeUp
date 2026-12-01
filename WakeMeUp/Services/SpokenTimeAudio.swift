@@ -124,7 +124,7 @@ enum SpokenTimeAudio {
         utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         let box = SpeechBox()
-        return await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
             box.synthesizer.write(utterance) { buffer in
                 if let buffer, buffer.frameLength > 0 {
