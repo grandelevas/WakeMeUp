@@ -144,21 +144,24 @@ private struct RawEntry: Decodable {
 }
 
 extension ReleaseNoteSections: Decodable {
-    private enum CodingKeys: String, CodingKey {
-        case highlights
-        case features
-        case fixes
-    }
-
     init(from decoder: Decoder) throws {
-        if let lines = try? decoder.singleValueContainer().decode([String].self) {
-            self.init(highlights: lines, features: [], fixes: [])
+        let container = try decoder.singleValueContainer()
+        if let lines = try? container.decode([String].self) {
+            highlights = lines
+            features = []
+            fixes = []
             return
         }
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        highlights = try container.decodeIfPresent([String].self, forKey: .highlights) ?? []
-        features = try container.decodeIfPresent([String].self, forKey: .features) ?? []
-        fixes = try container.decodeIfPresent([String].self, forKey: .fixes) ?? []
+        let object = try container.decode(Keyed.self)
+        highlights = object.highlights ?? []
+        features = object.features ?? []
+        fixes = object.fixes ?? []
+    }
+
+    private struct Keyed: Decodable {
+        var highlights: [String]?
+        var features: [String]?
+        var fixes: [String]?
     }
 }
 
