@@ -82,6 +82,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, !model.suppressPermissionBanner, !model.videoCaptureActive else { return }
             model.reconcileRingingWithSystem()
+            Task { await model.reconcileScheduledAlarms() }
             Task { await model.refreshRemote() }
         }
         .task { await model.start() }

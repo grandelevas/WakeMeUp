@@ -1411,6 +1411,67 @@ final class ReleaseNotesTests: XCTestCase {
         )
     }
 
+    func testADisabledAlarmCancelsOrphanedFiveMinuteRepeats() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 32))!
+        let parent = UUID()
+        let repeatID = SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 5)
+        let stillOn = UUID()
+        var disabled = Alarm(
+            id: parent,
+            schedule: .wallClock(hour: 6, minute: 30, repeatDays: [.monday, .tuesday, .wednesday, .thursday, .friday]),
+            label: "Work",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: false,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let keepOff = AlarmKitRoster.keep(
+            alarms: [disabled],
+            extras: [stillOn],
+            suppressedUntil: [:],
+            includeRepeats: true,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(keepOff, [stillOn])
+        let present: Set<UUID> = [parent, repeatID, stillOn, UUID()]
+        let orphans = AlarmKitRoster.unexpected(present: present, keep: keepOff)
+        XCTAssertTrue(orphans.contains(parent))
+        XCTAssertTrue(orphans.contains(repeatID))
+        XCTAssertFalse(orphans.contains(stillOn))
+
+        disabled.isEnabled = true
+        let keepOn = AlarmKitRoster.keep(
+            alarms: [disabled],
+            extras: [],
+            suppressedUntil: [:],
+            includeRepeats: true,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertTrue(keepOn.contains(parent))
+        XCTAssertTrue(keepOn.contains(repeatID))
+
+        let until = now.addingTimeInterval(50 * 60)
+        let suppressed = AlarmKitRoster.keep(
+            alarms: [disabled],
+            extras: [],
+            suppressedUntil: [parent: until],
+            includeRepeats: true,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertTrue(suppressed.contains(parent))
+        XCTAssertFalse(suppressed.contains(repeatID))
+        XCTAssertEqual(AlarmKitRoster.chainIDs(parent: parent).count, SpokenTimePlan.repeatCount - 1)
+    }
+
     func testAResendSurvivesAStaleGrantSaveAndRingsAgain() throws {
         let sender = Participant(id: UUID(), displayName: "Mateusz")
         let akhi = Participant(id: UUID(), displayName: "Akhi")
