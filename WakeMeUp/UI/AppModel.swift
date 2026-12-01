@@ -285,10 +285,14 @@ final class AppModel {
         monitor.start(queue: DispatchQueue(label: "wakemeup.connectivity"))
     }
 
-    /// Reads AlarmKit again after the app returns from the background.
+    /// Reads AlarmKit again after the app returns from the background and drops repeats that no longer belong.
     func reconcileRingingWithSystem() {
         guard let ids = coordinator.alertingIDs() else { return }
         applyAlerting(ids, countingDown: coordinator.countingDownIDs())
+    }
+
+    func reconcileScheduledAlarms() async {
+        await reschedule(requestAccess: false)
     }
 
     func allowAlarms() async {

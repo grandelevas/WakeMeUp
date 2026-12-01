@@ -185,6 +185,115 @@ enum SpokenTimeRepeats {
     }
 }
 
+enum AlarmKitRoster {
+    /// AlarmKit ids that are not an enabled, future alarm or one of its remaining repeats.
+    static func unexpected(present: Set<UUID>, keep: Set<UUID>) -> [UUID] {
+        present.subtracting(keep).sorted { $0.uuidString < $1.uuidString }
+    }
+
+    /// Every id this phone may leave scheduled: enabled alarms, the repeats still wanted for them, and extras such as a nap.
+    static func keep(
+        alarms: [Alarm],
+        extras: Set<UUID>,
+        suppressedUntil: [UUID: Date],
+        includeRepeats: Bool,
+        now: Date,
+        calendar: Calendar
+    ) -> Set<UUID> {
+        var keep = extras
+        for alarm in alarms where alarm.isEnabled {
+            let slots = SpokenTimePlan.slots(for: alarm, calendar: calendar)
+            if keepsPrimary(alarm, slot: slots.first { $0.isPrimary }, now: now) {
+                keep.insert(alarm.id)
+            }
+            guard includeRepeats else { continue }
+            for slot in slots where !slot.isPrimary {
+                guard keepsCompanion(slot, parent: alarm.id, suppressedUntil: suppressedUntil, now: now, calendar: calendar) else {
+                    continue
+                }
+                keep.insert(SpokenTimePlan.alarmID(parent: alarm.id, offsetMinutes: slot.offsetMinutes))
+            }
+        }
+        return keep
+    }
+
+    static func chainIDs(parent: UUID) -> Set<UUID> {
+        var ids: Set<UUID> = []
+        for index in 1..<SpokenTimePlan.repeatCount {
+            ids.insert(SpokenTimePlan.alarmID(parent: parent, offsetMinutes: index * SpokenTimePlan.intervalMinutes))
+        }
+        return ids
+    }
+
+    static func keepsPrimary(_ alarm: Alarm, slot: SpokenTimePlan.Slot?, now: Date) -> Bool {
+        guard alarm.isEnabled else { return false }
+        if let fixed = slot?.fixed { return fixed > now }
+        if case let .oneShot(fireAt) = alarm.schedule { return fireAt > now }
+        return true
+    }
+
+    static func keepsCompanion(
+        _ slot: SpokenTimePlan.Slot,
+        parent: UUID,
+        suppressedUntil: [UUID: Date],
+        now: Date,
+        calendar: Calendar
+    ) -> Bool {
+        guard let next = nextFire(slot, now: now, calendar: calendar) else { return false }
+        if let until = suppressedUntil[parent], next < until { return false }
+        return next > now
+    }
+
+    static func nextFire(_ slot: SpokenTimePlan.Slot, now: Date, calendar: Calendar) -> Date? {
+        if let fixed = slot.fixed { return fixed }
+        return NextFireDate.wallClock(
+            hour: slot.hour,
+            minute: slot.minute,
+            repeatDays: Set(slot.weekdays),
+            from: now.addingTimeInterval(-1),
+            calendar: calendar
+        )
+    }
+}
+
+enum RepeatSuppression {
+    private static let key = "wakito.spokenTime.suppressedUntil"
+
+    static func deadline(from now: Date) -> Date {
+        now.addingTimeInterval(TimeInterval((SpokenTimePlan.repeatCount - 1) * SpokenTimePlan.intervalMinutes * 60))
+    }
+
+    static func record(_ parent: UUID, now: Date = .now, defaults: UserDefaults = .standard) {
+        var map = load(defaults: defaults)
+        map[parent] = deadline(from: now)
+        save(pruning(map, now: now), defaults: defaults)
+    }
+
+    static func load(defaults: UserDefaults = .standard) -> [UUID: Date] {
+        guard let data = defaults.data(forKey: key),
+              let raw = try? JSONDecoder().decode([String: Date].self, from: data) else {
+            return [:]
+        }
+        var map: [UUID: Date] = [:]
+        for (parent, until) in raw {
+            guard let id = UUID(uuidString: parent) else { continue }
+            map[id] = until
+        }
+        return pruning(map, now: .now)
+    }
+
+    static func pruning(_ map: [UUID: Date], now: Date) -> [UUID: Date] {
+        map.filter { $0.value > now }
+    }
+
+    static func save(_ map: [UUID: Date], defaults: UserDefaults = .standard) {
+        let raw = Dictionary(uniqueKeysWithValues: map.map { ($0.key.uuidString, $0.value) })
+        if let data = try? JSONEncoder().encode(raw) {
+            defaults.set(data, forKey: key)
+        }
+    }
+}
+
 enum SpeakTimeSetting {
     static let key = "wakito.speakTime"
 
