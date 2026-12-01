@@ -114,16 +114,30 @@ struct PersonalRevisions: Codable, Equatable {
     init() {}
 
     init(document: PersonalCloudDocument) {
-        absorb(document.alarms, live: &alarms, deleted: &deletedAlarms)
-        absorb(document.groups, live: &groups, deleted: &deletedGroups)
-        absorb(document.friendGroups, live: &friendGroups, deleted: &deletedFriendGroups)
-        absorb(document.grants, live: &grants, deleted: &deletedGrants)
-        absorb(document.sentAlarms, live: &sentAlarms, deleted: &deletedSentAlarms)
-        absorb(document.calendarAlarms, live: &calendarAlarms, deleted: &deletedCalendarAlarms)
+        let alarms = Self.dates(document.alarms)
+        self.alarms = alarms.live
+        deletedAlarms = alarms.deleted
+        let groups = Self.dates(document.groups)
+        self.groups = groups.live
+        deletedGroups = groups.deleted
+        let friendGroups = Self.dates(document.friendGroups)
+        self.friendGroups = friendGroups.live
+        deletedFriendGroups = friendGroups.deleted
+        let grants = Self.dates(document.grants)
+        self.grants = grants.live
+        deletedGrants = grants.deleted
+        let sentAlarms = Self.dates(document.sentAlarms)
+        self.sentAlarms = sentAlarms.live
+        deletedSentAlarms = sentAlarms.deleted
+        let calendarAlarms = Self.dates(document.calendarAlarms)
+        self.calendarAlarms = calendarAlarms.live
+        deletedCalendarAlarms = calendarAlarms.deleted
         settingsModifiedAt = document.settings.modifiedAt
     }
 
-    private mutating func absorb<Value>(_ records: [CloudRecord<Value>], live: inout [UUID: Date], deleted: inout [UUID: Date]) {
+    private static func dates<Value>(_ records: [CloudRecord<Value>]) -> (live: [UUID: Date], deleted: [UUID: Date]) {
+        var live: [UUID: Date] = [:]
+        var deleted: [UUID: Date] = [:]
         for record in records {
             if record.deleted {
                 deleted[record.id] = record.modifiedAt
@@ -131,6 +145,7 @@ struct PersonalRevisions: Codable, Equatable {
                 live[record.id] = record.modifiedAt
             }
         }
+        return (live, deleted)
     }
 
     static let storageKey = "wakito.personal.revisions"
@@ -149,12 +164,12 @@ struct PersonalRevisions: Codable, Equatable {
     }
 
     mutating func note(previous: LibrarySnapshot, next: LibrarySnapshot, now: Date) {
-        note(previous: previous.library.alarms, next: next.library.alarms, live: &alarms, deleted: &deletedAlarms, id: \.id, now: now)
-        note(previous: previous.library.groups, next: next.library.groups, live: &groups, deleted: &deletedGroups, id: \.id, now: now)
-        note(previous: previous.friendGroups, next: next.friendGroups, live: &friendGroups, deleted: &deletedFriendGroups, id: \.id, now: now)
-        note(previous: previous.permissions.grants, next: next.permissions.grants, live: &grants, deleted: &deletedGrants, id: \.id, now: now)
-        note(previous: previous.sentAlarms, next: next.sentAlarms, live: &sentAlarms, deleted: &deletedSentAlarms, id: \.commandID, now: now)
-        note(previous: previous.calendarAlarms, next: next.calendarAlarms, live: &calendarAlarms, deleted: &deletedCalendarAlarms, id: \.id, now: now)
+        (alarms, deletedAlarms) = Self.noted(previous: previous.library.alarms, next: next.library.alarms, live: alarms, deleted: deletedAlarms, id: \.id, now: now)
+        (groups, deletedGroups) = Self.noted(previous: previous.library.groups, next: next.library.groups, live: groups, deleted: deletedGroups, id: \.id, now: now)
+        (friendGroups, deletedFriendGroups) = Self.noted(previous: previous.friendGroups, next: next.friendGroups, live: friendGroups, deleted: deletedFriendGroups, id: \.id, now: now)
+        (grants, deletedGrants) = Self.noted(previous: previous.permissions.grants, next: next.permissions.grants, live: grants, deleted: deletedGrants, id: \.id, now: now)
+        (sentAlarms, deletedSentAlarms) = Self.noted(previous: previous.sentAlarms, next: next.sentAlarms, live: sentAlarms, deleted: deletedSentAlarms, id: \.commandID, now: now)
+        (calendarAlarms, deletedCalendarAlarms) = Self.noted(previous: previous.calendarAlarms, next: next.calendarAlarms, live: calendarAlarms, deleted: deletedCalendarAlarms, id: \.id, now: now)
         if previous.profile != next.profile {
             touchSettings(at: now)
         }
@@ -164,14 +179,16 @@ struct PersonalRevisions: Codable, Equatable {
         settingsModifiedAt = now
     }
 
-    private mutating func note<T: Equatable>(
+    private static func noted<T: Equatable>(
         previous: [T],
         next: [T],
-        live: inout [UUID: Date],
-        deleted: inout [UUID: Date],
+        live: [UUID: Date],
+        deleted: [UUID: Date],
         id: KeyPath<T, UUID>,
         now: Date
-    ) {
+    ) -> (live: [UUID: Date], deleted: [UUID: Date]) {
+        var live = live
+        var deleted = deleted
         let before = Dictionary(previous.map { ($0[keyPath: id], $0) }, uniquingKeysWith: { _, latest in latest })
         let after = Dictionary(next.map { ($0[keyPath: id], $0) }, uniquingKeysWith: { _, latest in latest })
         for (itemID, item) in after where before[itemID] != item {
@@ -182,6 +199,7 @@ struct PersonalRevisions: Codable, Equatable {
             deleted[itemID] = now
             live[itemID] = nil
         }
+        return (live, deleted)
     }
 
     func document(from snapshot: LibrarySnapshot, settings: PersonalSettings) -> PersonalCloudDocument {
