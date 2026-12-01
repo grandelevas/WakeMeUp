@@ -92,6 +92,14 @@ enum SpokenTimePlan {
         ))
     }
 
+    /// A repeat must never reuse an alarm that already rings on its own. Nil means skip that repeat.
+    static func companionID(parent: UUID, offsetMinutes: Int, reserved: Set<UUID>) -> UUID? {
+        guard offsetMinutes != 0 else { return nil }
+        let identifier = alarmID(parent: parent, offsetMinutes: offsetMinutes)
+        guard identifier != parent, !reserved.contains(identifier) else { return nil }
+        return identifier
+    }
+
     static func filename(parent: UUID, hour: Int, minute: Int) -> String {
         String(format: "%@%@-%02d%02d.caf", filePrefix, parent.uuidString.lowercased(), hour, minute)
     }
@@ -116,6 +124,50 @@ enum SpokenTimePlan {
         existing.filter { name in
             name.hasPrefix(filePrefix) && name.hasSuffix(".caf") && !keeping.contains(name)
         }
+    }
+}
+
+enum AlarmSoundCheck {
+    static let maximumSeconds: TimeInterval = 30
+    static let allowedExtensions: Set<String> = ["caf", "aiff", "aif", "wav"]
+
+    /// AlarmKit plays a named file only when it is a short linear PCM (or IMA4 / µ-law) clip.
+    static func isUsable(
+        filename: String,
+        exists: Bool,
+        byteCount: Int,
+        duration: TimeInterval?,
+        readable: Bool,
+        supportedEncoding: Bool
+    ) -> Bool {
+        let ext = (filename as NSString).pathExtension.lowercased()
+        guard allowedExtensions.contains(ext) else { return false }
+        guard exists, byteCount > 44, readable, supportedEncoding else { return false }
+        guard let duration, duration > 0.05, duration <= maximumSeconds else { return false }
+        return true
+    }
+}
+
+enum AlarmPresence {
+    /// Enabled alarms that AlarmKit is not holding. A nil snapshot means the list could not be read, so every enabled alarm is scheduled again.
+    static func missing(enabled: [UUID], present: Set<UUID>?) -> [UUID] {
+        guard let present else { return enabled }
+        return enabled.filter { !present.contains($0) }
+    }
+}
+
+enum AlarmScheduleHeal {
+    static func ids(changed: [UUID], missing: [UUID]) -> [UUID] {
+        var seen = Set<UUID>()
+        return (changed + missing).filter { seen.insert($0).inserted }
+    }
+}
+
+enum SpokenTimeUpgrade {
+    /// The spoken file replaces the alarm tone only after the file has been checked.
+    static func soundName(candidate: String?, usable: Bool) -> String? {
+        guard usable, let candidate, !candidate.isEmpty else { return nil }
+        return candidate
     }
 }
 
