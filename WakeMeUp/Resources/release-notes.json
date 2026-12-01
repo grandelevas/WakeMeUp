@@ -2,6 +2,18 @@
     "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-01",
+      "changes": {
+        "en": [
+          "Send again on a sent alarm is a small tile. Tapping it sends that alarm again and shows Waiting. Tapping the row still opens the editor."
+        ],
+        "pl": [
+          "Wyślij ponownie przy wysłanym alarmie to mały kafelek. Dotknięcie wysyła ten alarm jeszcze raz i pokazuje Czeka na dostarczenie. Dotknięcie wiersza nadal otwiera edytor."
+        ]
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
         "en": [

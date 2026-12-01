@@ -2856,6 +2856,8 @@ final class EditingUXTests: XCTestCase {
         XCTAssertTrue(CollaborationPause.shouldApply(action: .upsert, alarmID: existing, paused: true, alreadyOnPhone: [existing]))
         XCTAssertFalse(CollaborationPause.shouldApply(action: .upsert, alarmID: UUID(), paused: true, alreadyOnPhone: [existing]))
         XCTAssertTrue(CollaborationPause.shouldApply(action: .cancel, alarmID: UUID(), paused: true, alreadyOnPhone: []))
+        XCTAssertTrue(SentAlarmResend.isBlocked(profileID: me.id, otherID: friend.id, grants: [myCopy, theirCopy]))
+        XCTAssertFalse(SentAlarmResend.isBlocked(profileID: me.id, otherID: friend.id, grants: [mine, theirs]))
     }
 
     func testPauseBlocksOnlyNewAlarms() {

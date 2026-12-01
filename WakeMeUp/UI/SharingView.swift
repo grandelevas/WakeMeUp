@@ -540,12 +540,12 @@ private struct ContactPauseTile: View {
     }
 }
 
-private enum ContactActionMetrics {
+enum ContactActionMetrics {
     static let spacing: CGFloat = 8
     static let minHeight: CGFloat = 80
 }
 
-private struct ContactActionRow<Content: View>: View {
+struct ContactActionRow<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -555,7 +555,7 @@ private struct ContactActionRow<Content: View>: View {
     }
 }
 
-private struct ContactActionSpacer: View {
+struct ContactActionSpacer: View {
     var body: some View {
         Color.clear
             .frame(maxWidth: .infinity, minHeight: ContactActionMetrics.minHeight)
@@ -563,7 +563,7 @@ private struct ContactActionSpacer: View {
     }
 }
 
-private struct ContactActionTile: View {
+struct ContactActionTile: View {
     @Environment(\.appAccent) private var appAccent
     let title: LocalizedStringKey
     let systemImage: String
