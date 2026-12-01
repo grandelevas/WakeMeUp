@@ -52,11 +52,14 @@ jobs:
           fi
           exit "${missing}"
 
+  # macos-26 had no runner on 2026-12-01: this job was cancelled after 15 minutes
+  # still queued (runner id 0). timeout-minutes is for the work after a runner
+  # is assigned. The fallback job runs only when this one is cancelled first.
   sign-and-upload:
     name: Sign and upload
     needs: preflight
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -78,6 +81,11 @@ jobs:
             sudo xcode-select -s /Applications/Xcode_26.6.app
           elif [ -d /Applications/Xcode_26.5.app ]; then
             sudo xcode-select -s /Applications/Xcode_26.5.app
+          else
+            found="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -n 1 || true)"
+            if [ -n "${found}" ]; then
+              sudo xcode-select -s "${found}"
+            fi
           fi
           xcodebuild -version
 
@@ -122,5 +130,76 @@ jobs:
         with:
           name: signing-bootstrap
           # Repo root. The Fastfile uses the same absolute directory.
+          path: signing-out
+          if-no-files-found: ignore
+
+  sign-and-upload-fallback:
+    name: Sign and upload (macos-15)
+    needs: sign-and-upload
+    if: needs.sign-and-upload.result == 'cancelled'
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ${{ vars.BUNDLE_ID }}
+      DISTRIBUTION_CERTIFICATE_P12_BASE64: ${{ secrets.DISTRIBUTION_CERTIFICATE_P12_BASE64 }}
+      DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.DISTRIBUTION_CERTIFICATE_PASSWORD }}
+      GITHUB_RUN_NUMBER: ${{ github.run_number }}
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'upload-testflight' }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app
+          elif [ -d /Applications/Xcode_26.5.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          else
+            found="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -n 1 || true)"
+            if [ -n "${found}" ]; then
+              sudo xcode-select -s "${found}"
+            else
+              ls /Applications | grep -i xcode || true
+              exit 1
+            fi
+          fi
+          xcodebuild -version
+
+      - name: Install XcodeGen and Fastlane
+        run: |
+          brew install xcodegen
+          gem install bundler --no-document
+          bundle config set --local path vendor/bundle
+          bundle install
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Write the API key
+        run: |
+          set -euo pipefail
+          mkdir -p signing
+          printf '%s' "${ASC_PRIVATE_KEY}" > signing/AuthKey.p8
+
+      - name: Bootstrap signing or upload
+        run: |
+          set -euo pipefail
+          if [ "${ACTION}" = "bootstrap-signing" ]; then
+            bundle exec fastlane ios bootstrap_signing
+          else
+            bundle exec fastlane ios beta
+          fi
+
+      - name: Upload signing material
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.action == 'bootstrap-signing' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-bootstrap-macos-15
           path: signing-out
           if-no-files-found: ignore

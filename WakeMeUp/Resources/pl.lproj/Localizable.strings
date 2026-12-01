@@ -325,6 +325,9 @@
 "settings.tagline" = "Wakito";
 "settings.history" = "Historia aktualizacji";
 "settings.whatsNew" = "Co nowego";
+"notes.highlights" = "Główne zmiany";
+"notes.features" = "Nowe funkcje";
+"notes.fixes" = "Poprawki błędów";
 "settings.alarmAccess" = "Dostęp do alarmów";
 "settings.alarmAccess.authorized" = "Dozwolony";
 "settings.alarmAccess.denied" = "Odmowa";

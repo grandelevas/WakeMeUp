@@ -1272,6 +1272,23 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(notes.map(\.heading), ["1.0.0 (22)", "1.0.0"])
         XCTAssertEqual(notes[0].bullets(for: "pl"), ["Nowsze"])
         XCTAssertEqual(notes[1].bullets(for: "fr"), ["Older"])
+        XCTAssertEqual(notes[0].sections(for: "en").populated, [.highlights])
+    }
+
+    func testEmptySectionsAreOmittedAndTheOrderIsFixed() throws {
+        let json = """
+        {"entries":[
+          {"version":"1.0.0","date":"2026-12-01","changes":{
+            "en":{"highlights":["Big"],"features":[],"fixes":["Fixed"]},
+            "pl":{"highlights":["Duże"],"features":["Nowe"],"fixes":[]}
+          }}
+        ]}
+        """.data(using: .utf8)!
+        let note = try ReleaseNotesDocument.decode(json).newestFirst[0]
+        XCTAssertEqual(note.sections(for: "en").populated, [.highlights, .fixes])
+        XCTAssertEqual(note.bullets(for: "en"), ["Big", "Fixed"])
+        XCTAssertEqual(note.sections(for: "pl").populated, [.highlights, .features])
+        XCTAssertEqual(note.sections(for: "pl").lines(for: .features), ["Nowe"])
     }
 
     func testBundledHistoryStartsWithTheLatestChange() {
@@ -1281,6 +1298,8 @@ final class ReleaseNotesTests: XCTestCase {
         let english = notes.flatMap { $0.bullets(for: "en") }.joined(separator: " ")
         XCTAssertTrue(english.contains("full screen"))
         XCTAssertTrue(english.contains("Achievements"))
+        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.highlights, .features, .fixes])
+        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.highlights, .features, .fixes])
         XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
     }
 
