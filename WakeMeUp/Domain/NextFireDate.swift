@@ -92,4 +92,9 @@ enum SentAlarmResend {
         guard let fire = AlarmSystemSchedule.fixedDate(for: item.alarm) else { return false }
         return fire <= now
     }
+
+    /// A resend is a new delivery. A pause blocks it the same way it blocks a new alarm.
+    static func isBlocked(profileID: UUID, otherID: UUID, grants: [ShareGrant]) -> Bool {
+        CollaborationPause.isPaused(profileID: profileID, otherID: otherID, grants: grants)
+    }
 }

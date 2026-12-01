@@ -67,6 +67,8 @@ final class AppModel {
     var editorFriendGroupID: UUID?
     /// When set, saving the editor updates this sent alarm instead of creating a local one.
     var editingSentCommandID: UUID?
+    /// Sent rows whose resend is still writing, so the tile cannot be tapped twice.
+    var resendingSentCommandIDs: Set<UUID> = []
     var ringingAlarmID: UUID?
     private var heldRingingAlarm: Alarm?
     /// In-app snooze, recorded before AlarmKit reports the countdown.
@@ -1338,6 +1340,45 @@ final class AppModel {
                 reportCloud(error)
             }
         }
+    }
+
+    /// Pushes the same sent alarm again. Does not open the editor.
+    func resendSentAlarm(commandID: UUID) async {
+        guard !resendingSentCommandIDs.contains(commandID) else { return }
+        guard let sent = snapshot.sentAlarms.first(where: { $0.commandID == commandID }) else { return }
+        if SentAlarmResend.isBlocked(
+            profileID: snapshot.profile.id,
+            otherID: sent.recipientID,
+            grants: snapshot.permissions.grants
+        ) {
+            let side = CollaborationPause.side(
+                profileID: snapshot.profile.id,
+                otherID: sent.recipientID,
+                grants: snapshot.permissions.grants
+            )
+            statusNoticeTitle = String(localized: "sharing.tile.blockedTitle")
+            statusNotice = CollaborationPause.footer(side: side, theirName: sent.recipientName)
+                ?? String(localized: "sharing.paused")
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
+        guard let grant = grantForRecipient(sent.recipientID) else {
+            statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
+            statusNotice = String(format: String(localized: "sharing.sent.missing"), sent.recipientName)
+            return
+        }
+        resendingSentCommandIDs = resendingSentCommandIDs.union([commandID])
+        defer { resendingSentCommandIDs = resendingSentCommandIDs.subtracting([commandID]) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        let group = sent.friendGroupID.flatMap { id in snapshot.friendGroups.first { $0.id == id } }
+        await sendToPhone(
+            grantID: grant.id,
+            immediately: false,
+            voiceFile: voiceFile(for: sent.alarm.soundID),
+            friendGroup: group,
+            prepared: sent.alarm,
+            replacingCommandID: sent.commandID
+        )
     }
 
     func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {

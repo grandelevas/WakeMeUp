@@ -701,26 +701,44 @@ private struct SentAlarmRow: View {
     var onEdit: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Button(action: onEdit) {
-                sentSummary
-            }
-            .buttonStyle(.plain)
-            if sent.alarm.soundID.hasPrefix("voice-"),
-               let url = SoundFiles.previewURL(for: sent.alarm.soundID, customSounds: model.customSounds) {
-                Button {
-                    if preview.isPlaying(sent.alarm.soundID) {
-                        preview.stop()
-                    } else {
-                        preview.play(id: sent.alarm.soundID, url: url, cap: VoiceClipPolicy.maxSeconds)
-                    }
-                } label: {
-                    Image(systemName: preview.isPlaying(sent.alarm.soundID) ? "stop.circle" : "play.circle")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                Button(action: onEdit) {
+                    sentSummary
                 }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("sound.voice.play")
+                .buttonStyle(.plain)
+                if sent.alarm.soundID.hasPrefix("voice-"),
+                   let url = SoundFiles.previewURL(for: sent.alarm.soundID, customSounds: model.customSounds) {
+                    Button {
+                        if preview.isPlaying(sent.alarm.soundID) {
+                            preview.stop()
+                        } else {
+                            preview.play(id: sent.alarm.soundID, url: url, cap: VoiceClipPolicy.maxSeconds)
+                        }
+                    } label: {
+                        Image(systemName: preview.isPlaying(sent.alarm.soundID) ? "stop.circle" : "play.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("sound.voice.play")
+                }
+                Spacer(minLength: 8)
             }
-            Spacer(minLength: 8)
+            if SentAlarmResend.isDue(sent, now: .now) {
+                let busy = model.resendingSentCommandIDs.contains(sent.commandID)
+                ContactActionRow {
+                    ContactActionTile(
+                        title: "sharing.sent.again",
+                        systemImage: "arrow.clockwise",
+                        unavailable: busy
+                    ) {
+                        guard !busy else { return }
+                        Task { await model.resendSentAlarm(commandID: sent.commandID) }
+                    }
+                    .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
+                    ContactActionSpacer()
+                    ContactActionSpacer()
+                }
+            }
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("sent-alarm-\(sent.commandID.uuidString)")
@@ -751,12 +769,6 @@ private struct SentAlarmRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("sent-delivery-\(sent.commandID.uuidString)")
-            }
-            if SentAlarmResend.isDue(sent, now: .now) {
-                Button("sharing.sent.again", action: onEdit)
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
             }
             if let status = sent.wakeStatus {
                 Text(wakeStatusText(status, at: sent.wakeStatusAt))
