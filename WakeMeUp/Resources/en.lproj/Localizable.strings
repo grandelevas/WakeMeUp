@@ -299,6 +299,8 @@
 "sharing.queued" = "Waiting for their phone";
 "sharing.signIn" = "Sign in to iCloud to share alarms.";
 
+"icloud.restoring" = "Restoring from iCloud…";
+"icloud.unavailable" = "iCloud is unavailable. Changes stay on this iPhone and will sync when iCloud is back.";
 "settings.speakTime" = "Speak the time";
 "settings.speakTime.help" = "When an alarm rings, a voice says the time, including each later ring if you have not stopped it.";
 "settings.defaultSnooze" = "Default alarm snooze";

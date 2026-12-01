@@ -31,7 +31,13 @@ struct AlarmListView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.library.alarms.isEmpty && model.library.groups.isEmpty && model.snapshot.sentAlarms.isEmpty {
+                if model.restoringFromICloud {
+                    ContentUnavailableView {
+                        ProgressView()
+                    } description: {
+                        Text("icloud.restoring")
+                    }
+                } else if model.library.alarms.isEmpty && model.library.groups.isEmpty && model.snapshot.sentAlarms.isEmpty {
                     ContentUnavailableView {
                         Label("alarms.empty.title", systemImage: "alarm")
                     } description: {

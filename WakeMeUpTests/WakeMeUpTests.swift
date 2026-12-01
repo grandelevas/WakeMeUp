@@ -3135,6 +3135,61 @@ final class EditingUXTests: XCTestCase {
         XCTAssertTrue(CollaborationPause.shouldApply(action: .triggerNow, alarmID: fresh, paused: false, alreadyOnPhone: []))
     }
 
+    func testPersonalCloudKeepsTheNewerAlarmAndPropagatesDeletion() {
+        let id = UUID()
+        let older = Date(timeIntervalSince1970: 10)
+        let newer = Date(timeIntervalSince1970: 20)
+        func alarm(label: String) -> Alarm {
+            Alarm(
+                id: id,
+                schedule: .wallClock(hour: 6, minute: 30, repeatDays: []),
+                label: label,
+                soundID: "classic",
+                snoozeEnabled: true,
+                snoozeMinutes: 9,
+                isEnabled: true,
+                groupID: nil,
+                songLink: nil,
+                origin: .local,
+                resumeWhenGroupEnables: nil
+            )
+        }
+        let local = CloudRecord(id: id, value: alarm(label: "Local"), modifiedAt: older, deleted: false)
+        let remote = CloudRecord(id: id, value: alarm(label: "Remote"), modifiedAt: newer, deleted: false)
+        let merged = CloudLedger.merge(local: [local], remote: [remote])
+        XCTAssertEqual(merged.first?.value?.label, "Remote")
+        let tombstone = CloudRecord<Alarm>(id: id, value: nil, modifiedAt: newer.addingTimeInterval(5), deleted: true)
+        let deleted = CloudLedger.merge(local: merged, remote: [tombstone])
+        XCTAssertTrue(deleted.first?.deleted == true)
+        XCTAssertTrue(CloudLedger.live(deleted).isEmpty)
+        let revived = CloudRecord(id: id, value: alarm(label: "Back"), modifiedAt: newer.addingTimeInterval(10), deleted: false)
+        XCTAssertEqual(CloudLedger.merge(local: deleted, remote: [revived]).first?.value?.label, "Back")
+
+        let early = PersonalSettings(
+            modifiedAt: older,
+            displayName: "Old",
+            profileID: UUID(),
+            speakTime: false,
+            defaultSoundID: "classic",
+            snoozeMinutes: 9,
+            napMinutes: 15,
+            napSoundID: "classic",
+            theme: "system",
+            accent: "orange",
+            icon: "primary"
+        )
+        var later = early
+        later.modifiedAt = newer
+        later.speakTime = true
+        later.displayName = "New"
+        XCTAssertEqual(PersonalSettings.merging(early, later).displayName, "New")
+        XCTAssertTrue(PersonalSettings.merging(later, early).speakTime)
+
+        let empty = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
+        XCTAssertTrue(PersonalCloudAvailability.shouldBlockForRestore(snapshot: empty, demo: false))
+        XCTAssertFalse(PersonalCloudAvailability.shouldBlockForRestore(snapshot: empty, demo: true))
+    }
+
     func testDeliveryStatusAndPendingRetry() {
         let commandID = UUID()
         XCTAssertNil(SentDelivery.status(latest: nil, acknowledged: nil))

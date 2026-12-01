@@ -10,6 +10,13 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if let notice = model.iCloudNotice {
+                Section {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Section {
                 Text("settings.tagline")
                     .font(.title3.weight(.semibold))
