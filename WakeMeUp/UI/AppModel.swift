@@ -2312,7 +2312,7 @@ final class AppModel {
         update { snapshot in
             snapshot.library = fresh.library
             snapshot.friendGroups = fresh.friendGroups
-            snapshot.permissions.grants = fresh.grants
+            snapshot.permissions.grants = fresh.permissions.grants
             snapshot.sentAlarms = fresh.sentAlarms
             snapshot.calendarAlarms = fresh.calendarAlarms
             snapshot.profile.displayName = fresh.profile.displayName
