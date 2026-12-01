@@ -127,11 +127,11 @@ enum SpokenTimeAudio {
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
             box.synthesizer.write(utterance) { buffer in
-                if let buffer, buffer.frameLength > 0 {
-                    box.append(buffer)
-                } else {
+                guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
                     box.finish()
+                    return
                 }
+                box.append(pcm)
             }
             Task {
                 try? await Task.sleep(for: .seconds(4))
