@@ -20,7 +20,8 @@
             "Saving a recording that is already in iCloud updates it instead of showing an error.",
             "A sent alarm sits on one row: the time, two short lines, and Send again on the right.",
             "Editing or sending an alarm again reaches the other phone, even after that one-time alarm already rang.",
-            "Your own alarm rings on its usual tone even if speaking the time cannot be prepared."
+            "Your own alarm rings on its usual tone even if speaking the time cannot be prepared.",
+            "Switching an alarm off, or stopping it, also stops the extra rings every five minutes."
           ]
         },
         "pl": {
@@ -39,7 +40,8 @@
             "Zapis nagrania, które już jest w iCloud, aktualizuje je zamiast pokazywać błąd.",
             "Wysłany alarm mieści się w jednym wierszu: godzina, dwie krótkie linie i Wyślij ponownie po prawej.",
             "Zmiana albo ponowne wysłanie alarmu dociera do drugiej osoby, także gdy jednorazowy alarm już zadzwonił.",
-            "Własny alarm dzwoni zwykłym dźwiękiem, nawet gdy nie uda się przygotować odczytania godziny."
+            "Własny alarm dzwoni zwykłym dźwiękiem, nawet gdy nie uda się przygotować odczytania godziny.",
+            "Wyłączenie alarmu albo jego zatrzymanie zatrzymuje też kolejne dzwonki co pięć minut."
           ]
         }
       }
