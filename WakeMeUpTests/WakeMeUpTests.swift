@@ -1303,6 +1303,19 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
     }
 
+    func testSentAlarmRowFitsOnTwoLines() {
+        XCTAssertEqual(
+            SentAlarmRowText.detail(label: "Alarm", when: "wt., 1 gru", recipient: "dla Akhi"),
+            "Alarm · wt., 1 gru · dla Akhi"
+        )
+        XCTAssertEqual(
+            SentAlarmRowText.status(delivery: "Czeka na dostarczenie", wake: "Jeszcze śpi"),
+            "Czeka na dostarczenie · Jeszcze śpi"
+        )
+        XCTAssertNil(SentAlarmRowText.status(delivery: nil, wake: "   "))
+        XCTAssertEqual(SentAlarmRowText.status(delivery: "Waiting", wake: nil), "Waiting")
+    }
+
     func testWhatsNewAppearsOnlyAfterTheBuildChanges() {
         let name = "wakito.tests.release-notes"
         let defaults = UserDefaults(suiteName: name)!

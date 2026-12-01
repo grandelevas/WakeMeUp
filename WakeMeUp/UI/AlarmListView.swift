@@ -694,50 +694,45 @@ struct AlarmRow: View {
 }
 
 private struct SentAlarmRow: View {
-    @Environment(\.appAccent) private var appAccent
     @Environment(AppModel.self) private var model
     @State private var preview = SoundPreviewPlayer()
     let sent: SentAlarm
     var onEdit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                Button(action: onEdit) {
-                    sentSummary
-                }
-                .buttonStyle(.plain)
-                if sent.alarm.soundID.hasPrefix("voice-"),
-                   let url = SoundFiles.previewURL(for: sent.alarm.soundID, customSounds: model.customSounds) {
-                    Button {
-                        if preview.isPlaying(sent.alarm.soundID) {
-                            preview.stop()
-                        } else {
-                            preview.play(id: sent.alarm.soundID, url: url, cap: VoiceClipPolicy.maxSeconds)
-                        }
-                    } label: {
-                        Image(systemName: preview.isPlaying(sent.alarm.soundID) ? "stop.circle" : "play.circle")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("sound.voice.play")
-                }
-                Spacer(minLength: 8)
+        HStack(alignment: .center, spacing: 12) {
+            Button(action: onEdit) {
+                sentSummary
             }
+            .buttonStyle(.plain)
+            .layoutPriority(1)
+            if sent.alarm.soundID.hasPrefix("voice-"),
+               let url = SoundFiles.previewURL(for: sent.alarm.soundID, customSounds: model.customSounds) {
+                Button {
+                    if preview.isPlaying(sent.alarm.soundID) {
+                        preview.stop()
+                    } else {
+                        preview.play(id: sent.alarm.soundID, url: url, cap: VoiceClipPolicy.maxSeconds)
+                    }
+                } label: {
+                    Image(systemName: preview.isPlaying(sent.alarm.soundID) ? "stop.circle" : "play.circle")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("sound.voice.play")
+            }
+            Spacer(minLength: 8)
             if SentAlarmResend.isDue(sent, now: .now) {
                 let busy = model.resendingSentCommandIDs.contains(sent.commandID)
-                ContactActionRow {
-                    ContactActionTile(
-                        title: "sharing.sent.again",
-                        systemImage: "arrow.clockwise",
-                        unavailable: busy
-                    ) {
-                        guard !busy else { return }
-                        Task { await model.resendSentAlarm(commandID: sent.commandID) }
-                    }
-                    .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
-                    ContactActionSpacer()
-                    ContactActionSpacer()
+                ContactActionTile(
+                    title: "sharing.sent.again",
+                    systemImage: "arrow.clockwise",
+                    unavailable: busy,
+                    side: 68
+                ) {
+                    guard !busy else { return }
+                    Task { await model.resendSentAlarm(commandID: sent.commandID) }
                 }
+                .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
             }
         }
         .padding(.vertical, 4)
@@ -750,33 +745,49 @@ private struct SentAlarmRow: View {
                 Text(parts.time)
                     .font(.system(size: 52, weight: .thin))
                     .monospacedDigit()
+                    .lineLimit(1)
                 if !parts.period.isEmpty {
                     Text(parts.period)
                         .font(.title3)
+                        .lineLimit(1)
                 }
             }
-            Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
+            Text(detailLine)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            Text(AlarmRepeatCaption.text(for: sent.alarm))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Text(String(format: String(localized: "alarms.forRecipient"), sent.recipientName))
-                .font(.caption)
-                .foregroundStyle(appAccent)
-            if let delivery = SentDelivery.status(latest: sent.latestCommandID, acknowledged: sent.acknowledgedCommandID) {
-                Text(String(localized: delivery == .delivered ? "sharing.delivery.delivered" : "sharing.delivery.waiting"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("sent-delivery-\(sent.commandID.uuidString)")
-            }
-            if let status = sent.wakeStatus {
-                Text(wakeStatusText(status, at: sent.wakeStatusAt))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let statusLine {
+                Text(statusLine)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .accessibilityIdentifier("sent-status-\(sent.commandID.uuidString)")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var detailLine: String {
+        let label = sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label
+        let recipient = String(format: String(localized: "alarms.forRecipient"), sent.recipientName)
+        return SentAlarmRowText.detail(
+            label: label,
+            when: AlarmRepeatCaption.text(for: sent.alarm),
+            recipient: recipient
+        )
+    }
+
+    private var statusLine: String? {
+        let delivery: String? = {
+            guard let state = SentDelivery.status(latest: sent.latestCommandID, acknowledged: sent.acknowledgedCommandID) else {
+                return nil
+            }
+            return String(localized: state == .delivered ? "sharing.delivery.delivered" : "sharing.delivery.waiting")
+        }()
+        let wake = sent.wakeStatus.map { wakeStatusText($0, at: sent.wakeStatusAt) }
+        return SentAlarmRowText.status(delivery: delivery, wake: wake)
     }
 
     private func wakeStatusText(_ status: WakeStatusKind, at date: Date?) -> String {
