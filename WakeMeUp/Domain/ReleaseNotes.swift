@@ -1,26 +1,69 @@
 import Foundation
 
+enum ReleaseNoteSection: String, CaseIterable, Identifiable {
+    case highlights
+    case features
+    case fixes
+
+    var id: String { rawValue }
+
+    var titleKey: String {
+        switch self {
+        case .highlights: "notes.highlights"
+        case .features: "notes.features"
+        case .fixes: "notes.fixes"
+        }
+    }
+}
+
+struct ReleaseNoteSections: Equatable {
+    var highlights: [String] = []
+    var features: [String] = []
+    var fixes: [String] = []
+
+    func lines(for section: ReleaseNoteSection) -> [String] {
+        switch section {
+        case .highlights: highlights
+        case .features: features
+        case .fixes: fixes
+        }
+    }
+
+    /// Sections that have at least one line, in display order.
+    var populated: [ReleaseNoteSection] {
+        ReleaseNoteSection.allCases.filter { !lines(for: $0).isEmpty }
+    }
+
+    var flattened: [String] {
+        populated.flatMap { lines(for: $0) }
+    }
+}
+
 struct ReleaseNote: Equatable, Identifiable {
     var version: String
     var build: Int?
     var date: Date
-    var changes: [String: [String]]
+    var changes: [String: ReleaseNoteSections]
 
     var id: String {
         let day = Self.dayStamp.string(from: date)
-        let hint = changes.values.flatMap(\.self).first ?? ""
+        let hint = changes.values.flatMap(\.flattened).first ?? ""
         return "\(version)-\(build.map(String.init) ?? "none")-\(day)-\(hint)"
     }
 
-    func bullets(for languageCode: String) -> [String] {
-        if let exact = changes[languageCode], !exact.isEmpty {
+    func sections(for languageCode: String) -> ReleaseNoteSections {
+        if let exact = changes[languageCode], !exact.flattened.isEmpty {
             return exact
         }
         let prefix = String(languageCode.prefix(2)).lowercased()
-        if let match = changes.first(where: { $0.key.lowercased().hasPrefix(prefix) && !$0.value.isEmpty }) {
+        if let match = changes.first(where: { $0.key.lowercased().hasPrefix(prefix) && !$0.value.flattened.isEmpty }) {
             return match.value
         }
-        return changes["en"] ?? []
+        return changes["en"] ?? ReleaseNoteSections()
+    }
+
+    func bullets(for languageCode: String) -> [String] {
+        sections(for: languageCode).flattened
     }
 
     var heading: String {
@@ -93,10 +136,29 @@ private struct RawEntry: Decodable {
     var version: String
     var build: Int?
     var date: Date
-    var changes: [String: [String]]
+    var changes: [String: ReleaseNoteSections]
 
     var note: ReleaseNote {
         ReleaseNote(version: version, build: build, date: date, changes: changes)
+    }
+}
+
+extension ReleaseNoteSections: Decodable {
+    private enum CodingKeys: String, CodingKey {
+        case highlights
+        case features
+        case fixes
+    }
+
+    init(from decoder: Decoder) throws {
+        if let lines = try? decoder.singleValueContainer().decode([String].self) {
+            self.init(highlights: lines, features: [], fixes: [])
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        highlights = try container.decodeIfPresent([String].self, forKey: .highlights) ?? []
+        features = try container.decodeIfPresent([String].self, forKey: .features) ?? []
+        fixes = try container.decodeIfPresent([String].self, forKey: .fixes) ?? []
     }
 }
 

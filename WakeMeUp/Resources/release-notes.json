@@ -1,591 +1,979 @@
 {
-    "entries": [
+  "entries": [
     {
       "version": "1.0.0",
       "date": "2026-12-01",
       "changes": {
-        "en": [
-          "Send again on a sent alarm is a small tile. Tapping it sends that alarm again and shows Waiting. Tapping the row still opens the editor."
-        ],
-        "pl": [
-          "Wyślij ponownie przy wysłanym alarmie to mały kafelek. Dotknięcie wysyła ten alarm jeszcze raz i pokazuje Czeka na dostarczenie. Dotknięcie wiersza nadal otwiera edytor."
-        ]
+        "en": {
+          "highlights": [
+            "What's New is split into highlights, new features, and bug fixes, in the app and in TestFlight."
+          ],
+          "features": [
+            "A one-time alarm can be set on a calendar date, and an alarm for someone else uses the same editor.",
+            "Send again is a small tile. It sends that alarm again and shows Waiting. Tapping the row still opens the editor.",
+            "A sent alarm shows Delivered or Waiting, and a change arrives in the background."
+          ],
+          "fixes": [
+            "Only the person who paused collaboration can resume it.",
+            "A notification names the person who set the alarm, not the recipient.",
+            "Saving a recording that is already in iCloud updates it instead of showing an error."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Co nowego jest podzielone na główne zmiany, nowe funkcje i poprawki błędów, w aplikacji i w TestFlight."
+          ],
+          "features": [
+            "Alarm jednorazowy można ustawić na konkretny dzień w kalendarzu, a alarm dla innej osoby używa tego samego edytora.",
+            "Wyślij ponownie to mały kafelek. Wysyła ten alarm jeszcze raz i pokazuje Czeka na dostarczenie. Dotknięcie wiersza nadal otwiera edytor.",
+            "Wysłany alarm pokazuje Dostarczono albo Czeka na dostarczenie, a zmiana dociera w tle."
+          ],
+          "fixes": [
+            "Wstrzymaną współpracę wznawia tylko osoba, która ją wstrzymała.",
+            "Powiadomienie podaje imię osoby, która ustawiła alarm, a nie odbiorcy.",
+            "Zapis nagrania, które już jest w iCloud, aktualizuje je zamiast pokazywać błąd."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "Pausing a contact says that you paused it, and only you can resume it. If the other person paused it, their name is shown and the resume button stays off. Each of you resumes your own pause. An alarm you set is announced with your name, not theirs."
-        ],
-        "pl": [
-          "Wstrzymanie kontaktu mówi, że to Ty wstrzymałeś współpracę, i tylko Ty możesz ją wznowić. Jeśli wstrzymała ją druga osoba, widać jej imię, a wznowienie jest wyłączone. Każde z was wznawia swoją pauzę. Budzik, który ustawisz, jest ogłaszany Twoim imieniem, nie imieniem tej osoby."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Pausing a contact says that you paused it, and only you can resume it. If the other person paused it, their name is shown and the resume button stays off. Each of you resumes your own pause. An alarm you set is announced with your name, not theirs."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Wstrzymanie kontaktu mówi, że to Ty wstrzymałeś współpracę, i tylko Ty możesz ją wznowić. Jeśli wstrzymała ją druga osoba, widać jej imię, a wznowienie jest wyłączone. Każde z was wznawia swoją pauzę. Budzik, który ustawisz, jest ogłaszany Twoim imieniem, nie imieniem tej osoby."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "An alarm you set for someone uses the same editor as your own, including a calendar date for a one-time alarm. On their phone that one-time alarm leaves the list after it rings. On yours it stays until you swipe to delete it, and Send again opens it with the same people and message."
-        ],
-        "pl": [
-          "Alarm ustawiony dla kogoś używa tego samego edytora co własny, w tym daty z kalendarza dla alarmu jednorazowego. U tej osoby taki alarm znika z listy po dzwonku. U Ciebie zostaje, aż usuniesz go gestem, a Wyślij ponownie otwiera go z tymi samymi osobami i wiadomością."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "An alarm you set for someone uses the same editor as your own, including a calendar date for a one-time alarm. On their phone that one-time alarm leaves the list after it rings. On yours it stays until you swipe to delete it, and Send again opens it with the same people and message."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Alarm ustawiony dla kogoś używa tego samego edytora co własny, w tym daty z kalendarza dla alarmu jednorazowego. U tej osoby taki alarm znika z listy po dzwonku. U Ciebie zostaje, aż usuniesz go gestem, a Wyślij ponownie otwiera go z tymi samymi osobami i wiadomością."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "Saving an alarm that already has a video or voice message updates that recording instead of reporting that it already exists."
-        ],
-        "pl": [
-          "Zapis alarmu, który już ma nagranie wideo albo głos, aktualizuje to nagranie zamiast zgłaszać, że już istnieje."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Saving an alarm that already has a video or voice message updates that recording instead of reporting that it already exists."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Zapis alarmu, który już ma nagranie wideo albo głos, aktualizuje to nagranie zamiast zgłaszać, że już istnieje."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "A change or a cancellation of an alarm you already sent still reaches the other phone while waking is paused. Each sent alarm shows Delivered or Waiting, and a waiting change is sent again when the connection returns."
-        ],
-        "pl": [
-          "Zmiana albo odwołanie alarmu, który już został wysłany, dociera także wtedy, gdy budzenie jest wstrzymane. Przy wysłanym alarmie widać Dostarczono albo Czeka na dostarczenie, a oczekująca zmiana wychodzi ponownie, gdy wraca połączenie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "A change or a cancellation of an alarm you already sent still reaches the other phone while waking is paused. Each sent alarm shows Delivered or Waiting, and a waiting change is sent again when the connection returns."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Zmiana albo odwołanie alarmu, który już został wysłany, dociera także wtedy, gdy budzenie jest wstrzymane. Przy wysłanym alarmie widać Dostarczono albo Czeka na dostarczenie, a oczekująca zmiana wychodzi ponownie, gdy wraca połączenie."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "Deleting an alarm you sent also removes it on their phone. Tap a sent alarm to edit it. A group edit updates everyone, and a paused or missing connection is named."
-        ],
-        "pl": [
-          "Usunięcie wysłanego alarmu usuwa go też u tej osoby. Dotknij wysłany alarm, aby go zmienić. Zmiana grupy dotyczy wszystkich, a wstrzymane lub zerwane połączenie jest nazwane."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Deleting an alarm you sent also removes it on their phone. Tap a sent alarm to edit it. A group edit updates everyone, and a paused or missing connection is named."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Usunięcie wysłanego alarmu usuwa go też u tej osoby. Dotknij wysłany alarm, aby go zmienić. Zmiana grupy dotyczy wszystkich, a wstrzymane lub zerwane połączenie jest nazwane."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "A group's Set alarm tile is the same size as the contact tiles, in the left column."
-        ],
-        "pl": [
-          "Kafelek Ustaw alarm przy grupie ma ten sam rozmiar co kafelki kontaktu i stoi w lewej kolumnie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "A group's Set alarm tile is the same size as the contact tiles, in the left column."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Kafelek Ustaw alarm przy grupie ma ten sam rozmiar co kafelki kontaktu i stoi w lewej kolumnie."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-30",
       "changes": {
-        "en": [
-          "Deleting a voice recording no longer starts the alarm preview. New alarms use the default sound from Settings. Adding someone to a group shows them at once, and a group is deleted by swiping left."
-        ],
-        "pl": [
-          "Usunięcie nagrania głosu nie włącza już podglądu alarmu. Nowe alarmy używają domyślnego dźwięku z Ustawień. Dodaną osobę od razu widać w grupie, a grupę usuwa się gestem w lewo."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Deleting a voice recording no longer starts the alarm preview. New alarms use the default sound from Settings. Adding someone to a group shows them at once, and a group is deleted by swiping left."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Usunięcie nagrania głosu nie włącza już podglądu alarmu. Nowe alarmy używają domyślnego dźwięku z Ustawień. Dodaną osobę od razu widać w grupie, a grupę usuwa się gestem w lewo."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-28",
       "changes": {
-        "en": [
-          "Wake now and Set alarm stay available for a contact who already accepted your invite. If an action cannot run, the reason is shown under the tiles and again when you tap it."
-        ],
-        "pl": [
-          "Obudź teraz i Ustaw alarm działają dla kontaktu, który już przyjął zaproszenie. Jeśli czynność jest niedostępna, powód jest pod kafelkami i po ich dotknięciu."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Wake now and Set alarm stay available for a contact who already accepted your invite. If an action cannot run, the reason is shown under the tiles and again when you tap it."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Obudź teraz i Ustaw alarm działają dla kontaktu, który już przyjął zaproszenie. Jeśli czynność jest niedostępna, powód jest pod kafelkami i po ich dotknięciu."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-28",
       "changes": {
-        "en": [
-          "A one-time alarm stays in the list after it rings, switched off. Turn it on again to schedule the next time. Alarms you sent stay in the sent list too."
-        ],
-        "pl": [
-          "Alarm jednorazowy zostaje na liście po dzwonku, wyłączony. Włącz go ponownie, aby ustawić następny raz. Wysłane alarmy też zostają na liście wysłanych."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "A one-time alarm stays in the list after it rings, switched off. Turn it on again to schedule the next time. Alarms you sent stay in the sent list too."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Alarm jednorazowy zostaje na liście po dzwonku, wyłączony. Włącz go ponownie, aby ustawić następny raz. Wysłane alarmy też zostają na liście wysłanych."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-28",
       "changes": {
-        "en": [
-          "Settings has a default alarm sound, next to the nap sound. New alarms start with it. Alarms you already have keep their sound, and a nap still uses its own."
-        ],
-        "pl": [
-          "W ustawieniach jest domyślny dźwięk alarmu, obok dzwonka drzemki. Nowe alarmy zaczynają się od niego. Dotychczasowe alarmy zostają ze swoim dźwiękiem, a drzemka nadal ma własny."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Settings has a default alarm sound, next to the nap sound. New alarms start with it. Alarms you already have keep their sound, and a nap still uses its own."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "W ustawieniach jest domyślny dźwięk alarmu, obok dzwonka drzemki. Nowe alarmy zaczynają się od niego. Dotychczasowe alarmy zostają ze swoim dźwiękiem, a drzemka nadal ma własny."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-28",
       "changes": {
-        "en": [
-          "Stopping an alarm that has a video message posts a notification. Tap it to play the video. The clip stays on the alarm, with a preview in the editor and the alarm list."
-        ],
-        "pl": [
-          "Zatrzymanie alarmu z wiadomością wideo wysyła powiadomienie. Dotknij je, aby odtworzyć wideo. Nagranie zostaje przy alarmie, z podglądem w edytorze i na liście alarmów."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Stopping an alarm that has a video message posts a notification. Tap it to play the video. The clip stays on the alarm, with a preview in the editor and the alarm list."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Zatrzymanie alarmu z wiadomością wideo wysyła powiadomienie. Dotknij je, aby odtworzyć wideo. Nagranie zostaje przy alarmie, z podglądem w edytorze i na liście alarmów."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-26",
       "changes": {
-        "en": [
-          "After a nap, the app no longer gets stuck on a black screen. Stopping the alarm, including from the Lock Screen, closes the ringing screen."
-        ],
-        "pl": [
-          "Po drzemce aplikacja nie zostaje już na czarnym ekranie. Zatrzymanie alarmu, także z ekranu blokady, zamyka ekran dzwonienia."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "After a nap, the app no longer gets stuck on a black screen. Stopping the alarm, including from the Lock Screen, closes the ringing screen."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Po drzemce aplikacja nie zostaje już na czarnym ekranie. Zatrzymanie alarmu, także z ekranu blokady, zamyka ekran dzwonienia."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "A nap stays on the Nap tab. The countdown shows the remaining time there, with Cancel, and it comes back if you reopen the app. It no longer appears in the Alarms list. The alarm still rings when the time is up."
-        ],
-        "pl": [
-          "Drzemka zostaje na karcie Drzemka. Odliczanie z pozostałym czasem i Anuluj jest tam, i wraca po ponownym otwarciu aplikacji. Nie pojawia się już na liście Alarmów. Budzik i tak dzwoni, gdy czas minie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "A nap stays on the Nap tab. The countdown shows the remaining time there, with Cancel, and it comes back if you reopen the app. It no longer appears in the Alarms list. The alarm still rings when the time is up."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Drzemka zostaje na karcie Drzemka. Odliczanie z pozostałym czasem i Anuluj jest tam, i wraca po ponownym otwarciu aplikacji. Nie pojawia się już na liście Alarmów. Budzik i tak dzwoni, gdy czas minie."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "A nap keeps its countdown on the Nap tab, with the time left and Cancel. The length is chosen there and remembered, including for Siri. Settings now sets only the default snooze used when you create an alarm."
-        ],
-        "pl": [
-          "Drzemka pokazuje odliczanie na karcie Drzemka, z pozostałym czasem i Anuluj. Długość wybierasz tam i jest zapamiętywana, także dla Siri. Ustawienia określają już tylko domyślny czas drzemki alarmu."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "A nap keeps its countdown on the Nap tab, with the time left and Cancel. The length is chosen there and remembered, including for Siri. Settings now sets only the default snooze used when you create an alarm."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Drzemka pokazuje odliczanie na karcie Drzemka, z pozostałym czasem i Anuluj. Długość wybierasz tam i jest zapamiętywana, także dla Siri. Ustawienia określają już tylko domyślny czas drzemki alarmu."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "Nap now starts a full-screen alarm and shows the time left. If it cannot be scheduled, the reason is shown. Calendar months swipe sideways, existing alarms open for editing, and a note can ride along. Ringtone choices are a single menu."
-        ],
-        "pl": [
-          "Drzemka włącza pełnoekranowy alarm i pokazuje, ile czasu zostało. Jeśli nie da się go ustawić, widać powód. Miesiące w kalendarzu zmienia się gestem, istniejące alarmy otwierają się do edycji i można dodać notatkę. Dzwonek wybiera się z jednej listy."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Nap now starts a full-screen alarm and shows the time left. If it cannot be scheduled, the reason is shown. Calendar months swipe sideways, existing alarms open for editing, and a note can ride along. Ringtone choices are a single menu."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Drzemka włącza pełnoekranowy alarm i pokazuje, ile czasu zostało. Jeśli nie da się go ustawić, widać powód. Miesiące w kalendarzu zmienia się gestem, istniejące alarmy otwierają się do edycji i można dodać notatkę. Dzwonek wybiera się z jednej listy."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "An alarm can carry a video message of up to 30 seconds. Record it, play it back, delete it, and send it to a contact. It plays when the alarm rings."
-        ],
-        "pl": [
-          "Alarm może mieć wiadomość wideo do 30 sekund. Nagrywasz ją, odtwarzasz, usuwasz i wysyłasz do kontaktu. Odtwarza się, gdy alarm dzwoni."
-        ]
+        "en": {
+          "highlights": [
+            "An alarm can carry a video message of up to 30 seconds. Record it, play it back, delete it, and send it to a contact. It plays when the alarm rings."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Alarm może mieć wiadomość wideo do 30 sekund. Nagrywasz ją, odtwarzasz, usuwasz i wysyłasz do kontaktu. Odtwarza się, gdy alarm dzwoni."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "Siri, the Shortcuts app, the Action button, and automations can set an alarm, start a nap, or wake a contact. Try “Set an alarm in Wakito for 6:30”, “Start a nap in Wakito”, or “Wake Akhi in Wakito”."
-        ],
-        "pl": [
-          "Siri, aplikacja Skróty, przycisk czynności i automatyzacje mogą ustawić alarm, włączyć drzemkę albo obudzić kontakt. Powiedz „Ustaw alarm w Wakito na 6:30”, „Włącz drzemkę w Wakito” albo „Obudź Akhi w Wakito”."
-        ]
+        "en": {
+          "highlights": [
+            "Siri, the Shortcuts app, the Action button, and automations can set an alarm, start a nap, or wake a contact. Try “Set an alarm in Wakito for 6:30”, “Start a nap in Wakito”, or “Wake Akhi in Wakito”."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Siri, aplikacja Skróty, przycisk czynności i automatyzacje mogą ustawić alarm, włączyć drzemkę albo obudzić kontakt. Powiedz „Ustaw alarm w Wakito na 6:30”, „Włącz drzemkę w Wakito” albo „Obudź Akhi w Wakito”."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "A Nap tab sits to the left of Alarms. One tap starts an alarm for the length set in Settings, 15 minutes by default, with a few short sleep tips. Calendar is its own tab: alarms you put on a date stay out of the Alarms list and can repeat every year, month, or week, or just once."
-        ],
-        "pl": [
-          "Karta Drzemka jest na lewo od Alarmów. Jedno stuknięcie włącza budzik na czas z Ustawień, domyślnie 15 minut, i są krótkie wskazówki o śnie. Kalendarz to osobna karta: alarmy na datę nie wchodzą na listę Alarmów i mogą powtarzać się co roku, co miesiąc, co tydzień albo tylko raz."
-        ]
+        "en": {
+          "highlights": [
+            "A Nap tab sits to the left of Alarms. One tap starts an alarm for the length set in Settings, 15 minutes by default, with a few short sleep tips. Calendar is its own tab: alarms you put on a date stay out of the Alarms list and can repeat every year, month, or week, or just once."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Karta Drzemka jest na lewo od Alarmów. Jedno stuknięcie włącza budzik na czas z Ustawień, domyślnie 15 minut, i są krótkie wskazówki o śnie. Kalendarz to osobna karta: alarmy na datę nie wchodzą na listę Alarmów i mogą powtarzać się co roku, co miesiąc, co tydzień albo tylko raz."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "You can rename and delete your voice recordings, imported sounds, and alarms you added. Select now edits the time and settings of the chosen alarms. Add to a group lists only alarms that are not already in a group. Pause next to a contact stops their alarms until you resume, and they see the pause too."
-        ],
-        "pl": [
-          "Możesz zmienić nazwę i usunąć swoje nagrania, dodane dźwięki i alarmy. Zaznacz zmienia godzinę i ustawienia wybranych alarmów. Dodawanie do grupy pokazuje tylko alarmy, które nie są jeszcze w żadnej grupie. Pauza przy kontakcie wstrzymuje jego alarmy, dopóki nie wznowisz, i ta osoba też widzi pauzę."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "You can rename and delete your voice recordings, imported sounds, and alarms you added. Select now edits the time and settings of the chosen alarms. Add to a group lists only alarms that are not already in a group. Pause next to a contact stops their alarms until you resume, and they see the pause too."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Możesz zmienić nazwę i usunąć swoje nagrania, dodane dźwięki i alarmy. Zaznacz zmienia godzinę i ustawienia wybranych alarmów. Dodawanie do grupy pokazuje tylko alarmy, które nie są jeszcze w żadnej grupie. Pauza przy kontakcie wstrzymuje jego alarmy, dopóki nie wznowisz, i ta osoba też widzi pauzę."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-25",
       "changes": {
-        "en": [
-          "Lists scroll all the way above the tab bar. From friends and For friends can be collapsed. Alarms you send no longer show up as if a friend sent them to you, and one-time alarms disappear after they ring."
-        ],
-        "pl": [
-          "Listy przewijają się do końca nad paskiem kart. Od znajomych i Dla znajomych można zwinąć. Alarmy, które wysyłasz, nie pokazują się już tak, jakby znajomy wysłał je Tobie, a alarmy jednorazowe znikają po dzwonku."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Lists scroll all the way above the tab bar. From friends and For friends can be collapsed. Alarms you send no longer show up as if a friend sent them to you, and one-time alarms disappear after they ring."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Listy przewijają się do końca nad paskiem kart. Od znajomych i Dla znajomych można zwinąć. Alarmy, które wysyłasz, nie pokazują się już tak, jakby znajomy wysłał je Tobie, a alarmy jednorazowe znikają po dzwonku."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Sharing refreshes when you pull the list, when you open the tab, and when the app becomes active. Swipe in from the screen edge to move between Alarms, Sharing, and Achievements."
-        ],
-        "pl": [
-          "Współpraca odświeża się po pociągnięciu listy, po otwarciu karty i gdy aplikacja wraca na wierzch. Przesuń od krawędzi ekranu, żeby przejść między Alarmami, Współpracą i Achievements."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Sharing refreshes when you pull the list, when you open the tab, and when the app becomes active. Swipe in from the screen edge to move between Alarms, Sharing, and Achievements."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Współpraca odświeża się po pociągnięciu listy, po otwarciu karty i gdy aplikacja wraca na wierzch. Przesuń od krawędzi ekranu, żeby przejść między Alarmami, Współpracą i Achievements."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Wake now, Set alarm, and Add to group are large tiles on a contact."
-        ],
-        "pl": [
-          "Obudź teraz, Ustaw alarm i Dodaj do grupy są dużymi kafelkami przy kontakcie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Wake now, Set alarm, and Add to group are large tiles on a contact."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Obudź teraz, Ustaw alarm i Dodaj do grupy są dużymi kafelkami przy kontakcie."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "One invite link connects both ways. After the other person accepts, each of you can wake the other. Nothing else has to be opened or sent."
-        ],
-        "pl": [
-          "Jeden link zaproszenia łączy w obie strony. Gdy druga osoba go przyjmie, każde z was może obudzić drugie. Nie trzeba nic więcej otwierać ani wysyłać."
-        ]
+        "en": {
+          "highlights": [
+            "One invite link connects both ways. After the other person accepts, each of you can wake the other. Nothing else has to be opened or sent."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Jeden link zaproszenia łączy w obie strony. Gdy druga osoba go przyjmie, każde z was może obudzić drugie. Nie trzeba nic więcej otwierać ani wysyłać."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Wake now rings on their phone about 2 minutes after they receive it, full screen. If a voice message cannot be sent, the alarm still goes through without it."
-        ],
-        "pl": [
-          "Obudź teraz dzwoni u tej osoby pełnym ekranem około 2 minuty po odebraniu. Gdy wiadomości głosowej nie da się wysłać, alarm i tak dochodzi bez niej."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Wake now rings on their phone about 2 minutes after they receive it, full screen. If a voice message cannot be sent, the alarm still goes through without it."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Obudź teraz dzwoni u tej osoby pełnym ekranem około 2 minuty po odebraniu. Gdy wiadomości głosowej nie da się wysłać, alarm i tak dochodzi bez niej."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Retry connection checks the iCloud share and tells you the result. If the old link is gone, you can send a new one, and the other person is asked for that link instead of seeing a raw error."
-        ],
-        "pl": [
-          "Spróbuj połączyć ponownie sprawdza udział iCloud i pokazuje wynik. Gdy stary link zniknął, możesz wysłać nowy, a druga osoba dostaje prośbę o ten link zamiast surowego błędu."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Retry connection checks the iCloud share and tells you the result. If the old link is gone, you can send a new one, and the other person is asked for that link instead of seeing a raw error."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Spróbuj połączyć ponownie sprawdza udział iCloud i pokazuje wynik. Gdy stary link zniknął, możesz wysłać nowy, a druga osoba dostaje prośbę o ten link zamiast surowego błędu."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Opening the app no longer reports a failed invite when a friend's iCloud share is still connecting. Retry connection finishes it, and Wake now works once that share is on this phone."
-        ],
-        "pl": [
-          "Otwarcie aplikacji nie zgłasza już nieudanego zaproszenia, gdy udział iCloud znajomego jeszcze się łączy. Spróbuj połączyć ponownie kończy to, a Obudź teraz działa, gdy ten udział jest na tym telefonie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Opening the app no longer reports a failed invite when a friend's iCloud share is still connecting. Retry connection finishes it, and Wake now works once that share is on this phone."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Otwarcie aplikacji nie zgłasza już nieudanego zaproszenia, gdy udział iCloud znajomego jeszcze się łączy. Spróbuj połączyć ponownie kończy to, a Obudź teraz działa, gdy ten udział jest na tym telefonie."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-21",
       "changes": {
-        "en": [
-          "Accepting an invite no longer shows the same person twice, and the return connection is created in your own iCloud zone.",
-          "New group, Wake now, Set alarm, and Add to group respond when you tap them.",
-          "While you record a voice message you see a timer, and afterwards you can play it. That recording is what rings, on your alarms and on a friend's."
-        ],
-        "pl": [
-          "Przyjęcie zaproszenia nie pokazuje już tej samej osoby dwa razy, a połączenie zwrotne powstaje w Twojej strefie iCloud.",
-          "Nowa grupa, Obudź teraz, Ustaw alarm i Dodaj do grupy reagują na stuknięcie.",
-          "Podczas nagrywania wiadomości głosowej widać czas, a potem można ją odtworzyć. To nagranie dzwoni przy Twoim alarmie i u znajomego."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "New group, Wake now, Set alarm, and Add to group respond when you tap them.",
+            "While you record a voice message you see a timer, and afterwards you can play it. That recording is what rings, on your alarms and on a friend's."
+          ],
+          "fixes": [
+            "Accepting an invite no longer shows the same person twice, and the return connection is created in your own iCloud zone."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Nowa grupa, Obudź teraz, Ustaw alarm i Dodaj do grupy reagują na stuknięcie.",
+            "Podczas nagrywania wiadomości głosowej widać czas, a potem można ją odtworzyć. To nagranie dzwoni przy Twoim alarmie i u znajomego."
+          ],
+          "fixes": [
+            "Przyjęcie zaproszenia nie pokazuje już tej samej osoby dwa razy, a połączenie zwrotne powstaje w Twojej strefie iCloud."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Sharing shows one list of contacts. Swipe to rename or delete, and tap a contact to wake them, set an alarm, or add them to a group.",
-          "Setting an alarm for a contact uses the full alarm editor. Your own alarms can include a voice message and a note of up to 1000 characters.",
-          "Accepting an invite no longer creates an alarm by itself.",
-          "Inviting someone creates the iCloud zone first, so a fresh install no longer fails with a missing-zone error.",
-          "You can make a group of friends on this iPhone and set one alarm for all of them. For friends shows who is up and who is still asleep."
-        ],
-        "pl": [
-          "Współpraca pokazuje jedną listę kontaktów. Przesuń, żeby zmienić imię albo usunąć, a stuknij kontakt, żeby obudzić, ustawić alarm albo dodać do grupy.",
-          "Alarm dla kontaktu ustawisz w pełnym edytorze. Własne alarmy mogą mieć wiadomość głosową i notatkę do 1000 znaków.",
-          "Samo przyjęcie zaproszenia nie tworzy już alarmu.",
-          "Zapraszanie najpierw tworzy strefę iCloud, więc świeża instalacja nie kończy się błędem brakującej strefy.",
-          "Możesz zrobić na tym iPhonie grupę znajomych i ustawić im jeden budzik. W Dla znajomych widać, kto wstał, a kto jeszcze śpi."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Sharing shows one list of contacts. Swipe to rename or delete, and tap a contact to wake them, set an alarm, or add them to a group.",
+            "Setting an alarm for a contact uses the full alarm editor. Your own alarms can include a voice message and a note of up to 1000 characters.",
+            "You can make a group of friends on this iPhone and set one alarm for all of them. For friends shows who is up and who is still asleep."
+          ],
+          "fixes": [
+            "Accepting an invite no longer creates an alarm by itself.",
+            "Inviting someone creates the iCloud zone first, so a fresh install no longer fails with a missing-zone error."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Współpraca pokazuje jedną listę kontaktów. Przesuń, żeby zmienić imię albo usunąć, a stuknij kontakt, żeby obudzić, ustawić alarm albo dodać do grupy.",
+            "Alarm dla kontaktu ustawisz w pełnym edytorze. Własne alarmy mogą mieć wiadomość głosową i notatkę do 1000 znaków.",
+            "Możesz zrobić na tym iPhonie grupę znajomych i ustawić im jeden budzik. W Dla znajomych widać, kto wstał, a kto jeszcze śpi."
+          ],
+          "fixes": [
+            "Samo przyjęcie zaproszenia nie tworzy już alarmu.",
+            "Zapraszanie najpierw tworzy strefę iCloud, więc świeża instalacja nie kończy się błędem brakującej strefy."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "An alarm can include a short note, up to 140 characters. It shows on the ringing screen and in the list, including alarms you set for a friend."
-        ],
-        "pl": [
-          "Alarm może mieć krótką notatkę, do 140 znaków. Widać ją na ekranie budzika i na liście, także przy alarmie dla znajomego."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "An alarm can include a short note, up to 140 characters. It shows on the ringing screen and in the list, including alarms you set for a friend."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Alarm może mieć krótką notatkę, do 140 znaków. Widać ją na ekranie budzika i na liście, także przy alarmie dla znajomego."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "When you set an alarm for a friend, you can record a voice message of up to 20 seconds. It rings on their phone, and you can play it from the alarm."
-        ],
-        "pl": [
-          "Ustawiając budzik znajomemu, możesz nagrać wiadomość do 20 sekund. Zadzwoni na jego telefonie i da się ją odtworzyć przy alarmie."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "When you set an alarm for a friend, you can record a voice message of up to 20 seconds. It rings on their phone, and you can play it from the alarm."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Ustawiając budzik znajomemu, możesz nagrać wiadomość do 20 sekund. Zadzwoni na jego telefonie i da się ją odtworzyć przy alarmie."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "When a friend stops an alarm you set, you are told they are up, with the time. If they snooze twice or leave it for 10 minutes, you are told they are still asleep.",
-          "That status is shown on the alarm under For friends."
-        ],
-        "pl": [
-          "Gdy znajomy wyłączy budzik, który mu ustawisz, dostajesz informację, że wstał, z godziną. Po dwóch drzemkach albo 10 minutach dostajesz informację, że jeszcze śpi.",
-          "Ten status widać przy alarmie w Dla znajomych."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "When a friend stops an alarm you set, you are told they are up, with the time. If they snooze twice or leave it for 10 minutes, you are told they are still asleep.",
+            "That status is shown on the alarm under For friends."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Gdy znajomy wyłączy budzik, który mu ustawisz, dostajesz informację, że wstał, z godziną. Po dwóch drzemkach albo 10 minutach dostajesz informację, że jeszcze śpi.",
+            "Ten status widać przy alarmie w Dla znajomych."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Group order changes only after Edit. The alarm list no longer drags groups on a long press."
-        ],
-        "pl": [
-          "Kolejność grup zmienisz dopiero po Edytuj. Lista alarmów nie przesuwa grup po przytrzymaniu."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Group order changes only after Edit. The alarm list no longer drags groups on a long press."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Kolejność grup zmienisz dopiero po Edytuj. Lista alarmów nie przesuwa grup po przytrzymaniu."
+          ]
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "One invite connects both ways: after they accept, you can set alarms for each other.",
-          "You name the person when you invite them. That name stays on your lists, including while the invite is pending.",
-          "Your name on Sharing is saved on this iPhone and shown to the other person."
-        ],
-        "pl": [
-          "Jedno zaproszenie łączy w obie strony: po przyjęciu możecie ustawiać sobie budziki.",
-          "Przy zapraszaniu podajesz imię tej osoby. Zostaje na twoich listach, także gdy zaproszenie jeszcze oczekuje.",
-          "Twoje imię w Współpracy jest zapisywane na tym iPhonie i widać je u drugiej osoby."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "One invite connects both ways: after they accept, you can set alarms for each other.",
+            "You name the person when you invite them. That name stays on your lists, including while the invite is pending.",
+            "Your name on Sharing is saved on this iPhone and shown to the other person."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Jedno zaproszenie łączy w obie strony: po przyjęciu możecie ustawiać sobie budziki.",
+            "Przy zapraszaniu podajesz imię tej osoby. Zostaje na twoich listach, także gdy zaproszenie jeszcze oczekuje.",
+            "Twoje imię w Współpracy jest zapisywane na tym iPhonie i widać je u drugiej osoby."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "The campaign on Achievements can include a longer story, photos, results, and thank-you notes.",
-          "A section stays hidden when that part of the story is missing."
-        ],
-        "pl": [
-          "Zbiórka w Achievements może mieć dłuższy opis, zdjęcia, efekty i podziękowania.",
-          "Sekcja znika, gdy tej części opisu nie ma."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "The campaign on Achievements can include a longer story, photos, results, and thank-you notes.",
+            "A section stays hidden when that part of the story is missing."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Zbiórka w Achievements może mieć dłuższy opis, zdjęcia, efekty i podziękowania.",
+            "Sekcja znika, gdy tej części opisu nie ma."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Eight new alarm sounds: Gentle Dawn, Classic Beep, Little Bells, Digital Pulse, Morning Melody, Dawn Chorus, Marimba, and For Heavy Sleepers.",
-          "They are in the sound list and in Change sound. The original five sounds are unchanged."
-        ],
-        "pl": [
-          "Osiem nowych dźwięków alarmu: Łagodny wschód, Klasyczny bip, Dzwoneczki, Cyfrowy puls, Poranna melodia, Ptasi świt, Marimba i Pobudka dla śpiochów.",
-          "Są na liście dźwięków i w Zmień dzwonek. Dotychczasowe pięć dźwięków zostało bez zmian."
-        ]
+        "en": {
+          "highlights": [
+            "Eight new alarm sounds: Gentle Dawn, Classic Beep, Little Bells, Digital Pulse, Morning Melody, Dawn Chorus, Marimba, and For Heavy Sleepers.",
+            "They are in the sound list and in Change sound. The original five sounds are unchanged."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Osiem nowych dźwięków alarmu: Łagodny wschód, Klasyczny bip, Dzwoneczki, Cyfrowy puls, Poranna melodia, Ptasi świt, Marimba i Pobudka dla śpiochów.",
+            "Są na liście dźwięków i w Zmień dzwonek. Dotychczasowe pięć dźwięków zostało bez zmian."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Reorder groups from the more menu. Each group is a row you can drag.",
-          "The more button next to add opens select, reorder, new group, and Settings."
-        ],
-        "pl": [
-          "Kolejność grup zmienisz z menu więcej. Każda grupa to wiersz, który można przeciągnąć.",
-          "Przycisk więcej obok plusa otwiera zaznaczanie, kolejność, nową grupę i Ustawienia."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Reorder groups from the more menu. Each group is a row you can drag.",
+            "The more button next to add opens select, reorder, new group, and Settings."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Kolejność grup zmienisz z menu więcej. Każda grupa to wiersz, który można przeciągnąć.",
+            "Przycisk więcej obok plusa otwiera zaznaczanie, kolejność, nową grupę i Ustawienia."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Reorder groups from Edit, using the handles. The group menu is on the more button.",
-          "Select now marks a whole group, and Change sound stays above the tabs."
-        ],
-        "pl": [
-          "Kolejność grup zmienisz w trybie Edytuj, za uchwyty. Menu grupy jest pod przyciskiem więcej.",
-          "Zaznacz oznacza też całą grupę, a Zmień dzwonek jest nad dolnym paskiem."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Reorder groups from Edit, using the handles. The group menu is on the more button.",
+            "Select now marks a whole group, and Change sound stays above the tabs."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Kolejność grup zmienisz w trybie Edytuj, za uchwyty. Menu grupy jest pod przyciskiem więcej.",
+            "Zaznacz oznacza też całą grupę, a Zmień dzwonek jest nad dolnym paskiem."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-20",
       "changes": {
-        "en": [
-          "Send an invite with Messages, WhatsApp, Mail, or Copy.",
-          "Copy the link again while an invite is still waiting.",
-          "Open a group to rename it, change its icon, turn it on or off, and choose its alarms.",
-          "Tap a group on the Alarms screen to show or hide its alarms."
-        ],
-        "pl": [
-          "Wyślij zaproszenie przez Wiadomości, WhatsApp, pocztę albo Kopiuj.",
-          "Skopiuj link ponownie, gdy zaproszenie jeszcze czeka.",
-          "Otwórz grupę, żeby zmienić nazwę, ikonę, włączenie i jej alarmy.",
-          "Stuknij grupę na liście alarmów, żeby pokazać albo schować jej alarmy."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Send an invite with Messages, WhatsApp, Mail, or Copy.",
+            "Copy the link again while an invite is still waiting.",
+            "Open a group to rename it, change its icon, turn it on or off, and choose its alarms.",
+            "Tap a group on the Alarms screen to show or hide its alarms."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Wyślij zaproszenie przez Wiadomości, WhatsApp, pocztę albo Kopiuj.",
+            "Skopiuj link ponownie, gdy zaproszenie jeszcze czeka.",
+            "Otwórz grupę, żeby zmienić nazwę, ikonę, włączenie i jej alarmy.",
+            "Stuknij grupę na liście alarmów, żeby pokazać albo schować jej alarmy."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "The Achievements tab shows the current goal and what has already been given.",
-          "Badges mark how long you have been with Wakito."
-        ],
-        "pl": [
-          "Zakładka Achievements pokazuje cel i to, co już zostało przekazane.",
-          "Odznaki pokazują, jak długo jesteś z Wakito."
-        ]
+        "en": {
+          "highlights": [
+            "The Achievements tab shows the current goal and what has already been given.",
+            "Badges mark how long you have been with Wakito."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Zakładka Achievements pokazuje cel i to, co już zostało przekazane.",
+            "Odznaki pokazują, jak długo jesteś z Wakito."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "An iCloud invite now gives you a link you can send."
-        ],
-        "pl": [
-          "Zaproszenie iCloud tworzy link, który możesz wysłać."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "An iCloud invite now gives you a link you can send."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Zaproszenie iCloud tworzy link, który możesz wysłać."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "A friend can set an alarm on your iPhone after you accept an iCloud invite."
-        ],
-        "pl": [
-          "Znajomy może ustawić Ci budzik, gdy zaakceptujesz zaproszenie iCloud."
-        ]
+        "en": {
+          "highlights": [
+            "A friend can set an alarm on your iPhone after you accept an iCloud invite."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Znajomy może ustawić Ci budzik, gdy zaakceptujesz zaproszenie iCloud."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "Open Settings from the gear on the Alarms screen."
-        ],
-        "pl": [
-          "Ustawienia otworzysz kołem zębatym na liście alarmów."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Open Settings from the gear on the Alarms screen."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Ustawienia otworzysz kołem zębatym na liście alarmów."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "Choose a light theme, a dark theme, or match the system.",
-          "Pick an accent color and an app icon."
-        ],
-        "pl": [
-          "Wybierz jasny motyw, ciemny albo taki jak w systemie.",
-          "Ustaw kolor akcentu i ikonę aplikacji."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Choose a light theme, a dark theme, or match the system.",
+            "Pick an accent color and an app icon."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Wybierz jasny motyw, ciemny albo taki jak w systemie.",
+            "Ustaw kolor akcentu i ikonę aplikacji."
+          ],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "Alarms ring full screen and out loud, including when the iPhone is locked."
-        ],
-        "pl": [
-          "Budzik dzwoni na całym ekranie i głośno, także gdy iPhone jest zablokowany."
-        ]
+        "en": {
+          "highlights": [
+            "Alarms ring full screen and out loud, including when the iPhone is locked."
+          ],
+          "features": [],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Budzik dzwoni na całym ekranie i głośno, także gdy iPhone jest zablokowany."
+          ],
+          "features": [],
+          "fixes": []
+        }
       }
     },
     {
       "version": "1.0.0",
       "date": "2026-11-19",
       "changes": {
-        "en": [
-          "Set repeat days in one tap: every day, weekdays, or the weekend."
-        ],
-        "pl": [
-          "Jednym stuknięciem ustawisz powtarzanie: codziennie, dni robocze albo weekend."
-        ]
+        "en": {
+          "highlights": [],
+          "features": [
+            "Set repeat days in one tap: every day, weekdays, or the weekend."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Jednym stuknięciem ustawisz powtarzanie: codziennie, dni robocze albo weekend."
+          ],
+          "fixes": []
+        }
       }
     }
   ]

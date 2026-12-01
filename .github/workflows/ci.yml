@@ -37,11 +37,20 @@ jobs:
         run: node --test scripts/community-count.test.mjs
       - name: Check bundled alarm sounds
         run: python3 scripts/generate_sounds.py --check
+      - name: Check the TestFlight changelog sections
+        run: ruby scripts/release_notes_changelog.test.rb
 
+  # macos-26 runners are scarce. On 2026-12-01 the simulator job was cancelled
+  # after 15 minutes still queued (runner id 0, no steps). That is not this
+  # file's timeout-minutes: the job never started, so 60 minutes had not elapsed.
+  # timeout-minutes below covers the run after a runner is assigned. If the
+  # macos-26 job is cancelled before it starts, the macos-15 job runs instead.
+  # cancel-in-progress above only cancels a queued job when a newer run uses
+  # the same ref.
   build-and-test:
     name: Build and test (iOS Simulator)
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -109,5 +118,86 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: test-results
+          path: TestResults
+          if-no-files-found: ignore
+
+  build-and-test-fallback:
+    name: Build and test (iOS Simulator, macos-15)
+    needs: build-and-test
+    if: needs.build-and-test.result == 'cancelled'
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: security import accepts the legacy p12
+        run: ruby scripts/check-macos-p12-import.rb
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode_26.6.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.6.app
+          elif [ -d /Applications/Xcode_26.5.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.5.app
+          else
+            found="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | head -n 1 || true)"
+            if [ -n "${found}" ]; then
+              sudo xcode-select -s "${found}"
+            else
+              ls /Applications | grep -i xcode || true
+              exit 1
+            fi
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i simulator || true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Choose a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          UDID="$(python3 scripts/select-simulator.py)"
+          echo "udid=${UDID}" >> "$GITHUB_OUTPUT"
+          echo "Using simulator ${UDID}"
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project WakeMeUp.xcodeproj \
+            -scheme WakeMeUp \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath DerivedData \
+            -resultBundlePath TestResults \
+            CODE_SIGN_STYLE=Manual \
+            "CODE_SIGN_IDENTITY=-" \
+            CODE_SIGNING_ALLOWED=YES \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM= \
+            ENABLE_DEBUG_DYLIB=NO
+
+      - name: Capture App Store screenshots
+        run: bash scripts/ci-screenshots.sh
+
+      - name: Upload App Store screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appstore-screenshots-macos-15
+          path: screenshots/appstore
+          if-no-files-found: error
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-macos-15
           path: TestResults
           if-no-files-found: ignore

@@ -386,7 +386,7 @@ def distribute_to_external_testers(_key, bundle_version)
   deadline = Time.now + (40 * 60)
   build = wait_for_valid_testflight_build(app, version, bundle_version, deadline: deadline)
   build = ensure_export_compliance(app, version, bundle_version, build, deadline: deadline)
-  set_beta_whats_new(build, "Wakito TestFlight build.")
+  set_beta_whats_new(build)
   fill_blank_test_information(app, ENV["TESTFLIGHT_FEEDBACK_EMAIL"].to_s.strip)
   selected = groups.select { |group| names.include?(beta_group_name(group)) && external_beta_group?(group) }
   build.add_beta_groups(beta_groups: selected)
@@ -439,22 +439,35 @@ def ensure_export_compliance(app, version, build_number, build, deadline:)
   wait_for_valid_testflight_build(app, version, build_number, deadline: deadline)
 end
 
-def set_beta_whats_new(build, changelog)
+def set_beta_whats_new(build)
+  require_relative "../scripts/release_notes_changelog"
+  notes = File.expand_path("../WakeMeUp/Resources/release-notes.json", __dir__)
+  texts = {
+    "pl" => ReleaseNotesChangelog.for_file(notes, "pl"),
+    "en" => ReleaseNotesChangelog.for_file(notes, "en")
+  }
   localizations = build.get_beta_build_localizations
   if localizations.empty?
-    Spaceship::ConnectAPI.post_beta_build_localizations(
-      build_id: build.id,
-      attributes: { locale: "en-US", whatsNew: changelog }
-    )
+    [
+      ["pl", texts["pl"]],
+      ["en-US", texts["en"]]
+    ].each do |locale, changelog|
+      Spaceship::ConnectAPI.post_beta_build_localizations(
+        build_id: build.id,
+        attributes: { locale: locale, whatsNew: changelog }
+      )
+    end
   else
     localizations.each do |localization|
+      locale = localization.locale.to_s
+      changelog = locale.downcase.start_with?("pl") ? texts["pl"] : texts["en"]
       Spaceship::ConnectAPI.patch_beta_build_localizations(
         localization_id: localization.id,
         attributes: { whatsNew: changelog }
       )
     end
   end
-  UI.message("Set TestFlight whatsNew")
+  UI.message("Set TestFlight whatsNew in three sections")
 end
 
 def fill_blank_test_information(app, feedback_email)
