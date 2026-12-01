@@ -136,7 +136,7 @@ jobs:
   sign-and-upload-fallback:
     name: Sign and upload (macos-15)
     needs: sign-and-upload
-    if: needs.sign-and-upload.result == 'cancelled'
+    if: ${{ always() && needs.sign-and-upload.result == 'cancelled' }}
     runs-on: macos-15
     timeout-minutes: 180
     env:
