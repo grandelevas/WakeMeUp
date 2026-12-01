@@ -1426,6 +1426,70 @@ final class AppModel {
         )
     }
 
+    func setSentAlarmEnabled(commandID: UUID, enabled: Bool) async {
+        let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
+        var missing: [String] = []
+        for sent in targets {
+            guard let cloudKit, let grant = grantForRecipient(sent.recipientID) else {
+                missing.append(sent.recipientName)
+                continue
+            }
+            let writingAsOwner = grant.owner.id == snapshot.profile.id
+            var command = SentAlarmToggle.command(
+                sent: sent,
+                enabled: enabled,
+                senderID: snapshot.profile.id,
+                senderName: PersonName.nonempty(snapshot.profile.displayName),
+                grantID: grant.id,
+                now: .now,
+                calendar: .current
+            )
+            command.senderUserRecordName = await cloudKit.currentUserRecordName()
+            let alarm = command.alarm ?? sent.alarm
+            do {
+                if writingAsOwner {
+                    guard grant.grantee?.id == sent.recipientID else { throw PermissionError.notAllowed }
+                } else {
+                    _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: sent.recipientID)
+                }
+                try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
+                rememberOutgoing(
+                    command: command,
+                    alarm: alarm,
+                    grant: grant,
+                    recipientID: sent.recipientID,
+                    friendGroup: nil,
+                    replacingCommandID: sent.commandID,
+                    immediately: false,
+                    installed: nil,
+                    queued: false
+                )
+            } catch {
+                let kind = ShareFailureKind.classify(error)
+                if kind == .network || kind == .timedOut {
+                    rememberOutgoing(
+                        command: command,
+                        alarm: alarm,
+                        grant: grant,
+                        recipientID: sent.recipientID,
+                        friendGroup: nil,
+                        replacingCommandID: sent.commandID,
+                        immediately: false,
+                        installed: nil,
+                        queued: true
+                    )
+                    continue
+                }
+                unreachableGrantIDs.insert(grant.id)
+                reportCloud(error)
+            }
+        }
+        if !missing.isEmpty {
+            statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
+            statusNotice = String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", "))
+        }
+    }
+
     func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
         let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
         var missing: [String] = []

@@ -1391,6 +1391,107 @@ final class ReleaseNotesTests: XCTestCase {
         )
     }
 
+    func testSwitchingOffASentAlarmDisablesItOnTheOtherPhone() throws {
+        let sender = Participant(id: UUID(), displayName: "Mateusz")
+        let akhi = Participant(id: UUID(), displayName: "Akhi")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/abc",
+            secret: "s",
+            owner: sender,
+            grantee: akhi,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        let alarmID = UUID()
+        let past = Date(timeIntervalSince1970: 1_700_000_000)
+        let alarm = Alarm(
+            id: alarmID,
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: []),
+            label: "Alarm",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            firesOnceAt: past,
+            origin: .remote(senderID: sender.id, senderName: "Mateusz", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        var library = AlarmLibrary()
+        library.upsert(alarm)
+        let sent = SentAlarm(
+            alarm: alarm,
+            recipientID: akhi.id,
+            recipientName: "Akhi",
+            sentAt: past,
+            commandID: UUID(),
+            latestCommandID: UUID(),
+            acknowledgedCommandID: UUID()
+        )
+        let off = SentAlarmToggle.command(
+            sent: sent,
+            enabled: false,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past,
+            calendar: .current
+        )
+        XCTAssertEqual(off.action, .setEnabled)
+        XCTAssertEqual(off.enabled, false)
+        XCTAssertTrue(CollaborationPause.shouldApply(action: off.action, alarmID: alarmID, paused: true, alreadyOnPhone: []))
+        try RemoteCommandApplier.apply(command: off, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, false)
+        XCTAssertNotNil(library.alarm(alarmID))
+        let waiting = SentRevision.applying(off, alarm: off.alarm!, to: sent)
+        XCTAssertEqual(waiting.alarm.isEnabled, false)
+        XCTAssertNil(waiting.acknowledgedCommandID)
+        XCTAssertEqual(SentDelivery.status(latest: waiting.latestCommandID, acknowledged: waiting.acknowledgedCommandID), .waiting)
+
+        let on = SentAlarmToggle.command(
+            sent: waiting,
+            enabled: true,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past.addingTimeInterval(60),
+            calendar: .current
+        )
+        try RemoteCommandApplier.apply(command: on, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, true)
+
+        library.delete(id: alarmID)
+        try RemoteCommandApplier.apply(command: on, grant: grant, library: &library)
+        XCTAssertEqual(library.alarm(alarmID)?.isEnabled, true)
+        let disableMissing = SentAlarmToggle.command(
+            sent: sent,
+            enabled: false,
+            senderID: sender.id,
+            senderName: "Mateusz",
+            grantID: grant.id,
+            now: past,
+            calendar: .current
+        )
+        library.delete(id: alarmID)
+        try RemoteCommandApplier.apply(command: disableMissing, grant: grant, library: &library)
+        XCTAssertNil(library.alarm(alarmID))
+
+        let group = UUID()
+        var other = sent
+        other.alarm.id = UUID()
+        other.commandID = UUID()
+        other.recipientID = UUID()
+        other.friendGroupID = group
+        var grouped = sent
+        grouped.friendGroupID = group
+        XCTAssertEqual(SentAlarmEdit.targets(in: [grouped, other], commandID: grouped.commandID).count, 2)
+    }
+
     func testAResendSurvivesAStaleGrantSaveAndRingsAgain() throws {
         let sender = Participant(id: UUID(), displayName: "Mateusz")
         let akhi = Participant(id: UUID(), displayName: "Akhi")
