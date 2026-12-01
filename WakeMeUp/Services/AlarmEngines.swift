@@ -254,7 +254,7 @@ final class AlarmKitEngine {
             countdownDuration: countdown,
             schedule: systemSchedule(for: alarm),
             attributes: attributes,
-            stopIntent: nil,
+            stopIntent: SpeakTimeOnStopIntent(alarmID: alarm.id.uuidString),
             secondaryIntent: intent,
             sound: sound
         )
@@ -474,40 +474,28 @@ final class AlarmCoordinator {
             alarmKit.cancel(id: id)
         }
         let failure = await schedulePrimaries(alarms, customSounds: customSounds)
+        if let directory = try? SoundFiles.librarySoundsDirectory() {
+            SpokenTimeAudio.removeStale(in: directory, keeping: [])
+        }
         guard speakTime, !LaunchConfiguration.seedDemo else {
             SpokenTimeFamily.save([:])
             return failure
         }
-        let spoken = await SpokenTimeChain.prepare(
-            alarms: alarms.filter(\.isEnabled),
-            customSounds: customSounds,
-            enabled: true
-        )
-        await upgrade(alarms, customSounds: customSounds, filenames: spoken.filenames)
+        var reserved = Set(alarms.map(\.id))
         var companions: [UUID: [UUID]] = [:]
-        let reserved = Set(alarms.map(\.id))
-        for (parent, copies) in spoken.companions {
+        for alarm in alarms where alarm.isEnabled {
+            let copies = SpokenTimeRepeats.companions(for: alarm, reserved: reserved, now: .now, calendar: .current)
             var scheduled: [UUID] = []
-            for copy in copies where !reserved.contains(copy.id) {
-                let name = SpokenTimeUpgrade.soundName(
-                    candidate: spoken.filenames[copy.id],
-                    usable: playableSpokenFile(spoken.filenames[copy.id])
-                )
-                let attempt = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: name)
-                if name != nil, attempt.namedSoundError != nil {
-                    alarmLog.error("spoken companion \(copy.id.uuidString, privacy: .public) fell back to its tone")
-                    _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: nil)
-                }
+            for copy in copies {
+                reserved.insert(copy.id)
+                _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: nil)
                 scheduled.append(copy.id)
             }
             if !scheduled.isEmpty {
-                companions[parent] = scheduled
+                companions[alarm.id] = scheduled
             }
         }
         SpokenTimeFamily.save(companions)
-        if let directory = try? SoundFiles.librarySoundsDirectory() {
-            SpokenTimeAudio.removeStale(in: directory, keeping: spoken.keepFiles)
-        }
         return failure
     }
 
@@ -558,27 +546,6 @@ final class AlarmCoordinator {
         }
         lastSynced = alarms
         return failure
-    }
-
-    /// Replaces the tone only when the spoken file is a short readable clip. A failure schedules the tone again.
-    private func upgrade(_ alarms: [Alarm], customSounds: [CustomSound], filenames: [UUID: String]) async {
-        for alarm in alarms where alarm.isEnabled {
-            let name = SpokenTimeUpgrade.soundName(
-                candidate: filenames[alarm.id],
-                usable: playableSpokenFile(filenames[alarm.id])
-            )
-            guard let name else { continue }
-            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: name)
-            if attempt.namedSoundError != nil || attempt.permission != .authorized || attempt.defaultSoundError != nil {
-                alarmLog.error("spoken upgrade rejected for \(alarm.id.uuidString, privacy: .public); restoring the tone")
-                _ = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
-            }
-        }
-    }
-
-    private func playableSpokenFile(_ name: String?) -> Bool {
-        guard let name, let directory = try? SoundFiles.librarySoundsDirectory() else { return false }
-        return SpokenTimeAudio.isPlayable(directory.appendingPathComponent(name))
     }
 
     func stop(id: UUID) async {

@@ -1357,57 +1357,37 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
     }
 
-    func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
-        XCTAssertEqual(SpokenTimeAudio.renderTimeoutSeconds, 4)
-        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
-        XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: nil, usable: true))
-        XCTAssertEqual(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: true), "spoken-a.caf")
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.m4a",
-            exists: true,
-            byteCount: 2_000,
-            duration: 2,
-            readable: true,
-            supportedEncoding: true
-        ))
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 31,
-            readable: true,
-            supportedEncoding: true
-        ))
-        XCTAssertFalse(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 2,
-            readable: true,
-            supportedEncoding: false
-        ))
-        XCTAssertTrue(AlarmSoundCheck.isUsable(
-            filename: "spoken-a.caf",
-            exists: true,
-            byteCount: 2_000,
-            duration: 8,
-            readable: true,
-            supportedEncoding: true
-        ))
+    func testTheTimeIsSpokenOnlyAfterStopAndTheAppStaysInTheBackground() {
+        XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
+        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: false, action: .stop))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 42))!
+        XCTAssertEqual(SpokenTimePlan.currentPhrase(at: morning, languageCode: "pl", calendar: calendar), "Jest 6:42")
+        XCTAssertEqual(SpokenTimePlan.currentPhrase(at: morning, languageCode: "en", calendar: calendar), "It's 6:42 AM")
         let parent = UUID()
-        let other = UUID()
-        let reserved: Set<UUID> = [parent, other]
-        XCTAssertNil(SpokenTimePlan.companionID(parent: parent, offsetMinutes: 0, reserved: reserved))
-        let companion = SpokenTimePlan.companionID(parent: parent, offsetMinutes: 5, reserved: reserved)
-        XCTAssertNotNil(companion)
-        XCTAssertNotEqual(companion, parent)
-        XCTAssertFalse(reserved.contains(companion!))
-        let enabled = [parent, other]
-        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: [parent]), [other])
-        XCTAssertEqual(AlarmPresence.missing(enabled: enabled, present: nil), enabled)
+        let alarm = Alarm(
+            id: parent,
+            schedule: .wallClock(hour: 6, minute: 30, repeatDays: [.monday]),
+            label: "Morning",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let copies = SpokenTimeRepeats.companions(for: alarm, reserved: [parent], now: morning, calendar: calendar)
+        XCTAssertEqual(copies.count, SpokenTimePlan.repeatCount - 1)
+        XCTAssertFalse(copies.contains { $0.id == parent })
+        XCTAssertEqual(copies.first?.soundID, "classic")
         XCTAssertEqual(
-            AlarmScheduleHeal.ids(changed: [parent], missing: [parent, other]),
-            [parent, other]
+            SpokenTimePlan.staleNames(existing: ["spoken-old.caf", "classic.wav"], keeping: []),
+            ["spoken-old.caf"]
         )
     }
 

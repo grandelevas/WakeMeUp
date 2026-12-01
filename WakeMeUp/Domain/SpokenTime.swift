@@ -116,6 +116,14 @@ enum SpokenTimePlan {
         return String(format: "It's %d:%02d %@", hour12, minute, period)
     }
 
+    static func currentPhrase(at date: Date, languageCode: String, calendar: Calendar) -> String {
+        phrase(
+            hour: calendar.component(.hour, from: date),
+            minute: calendar.component(.minute, from: date),
+            languageCode: languageCode
+        )
+    }
+
     static func voiceLanguage(languageCode: String) -> String {
         languageCode.lowercased().hasPrefix("pl") ? "pl-PL" : "en-US"
     }
@@ -124,27 +132,6 @@ enum SpokenTimePlan {
         existing.filter { name in
             name.hasPrefix(filePrefix) && name.hasSuffix(".caf") && !keeping.contains(name)
         }
-    }
-}
-
-enum AlarmSoundCheck {
-    static let maximumSeconds: TimeInterval = 30
-    static let allowedExtensions: Set<String> = ["caf", "aiff", "aif", "wav"]
-
-    /// AlarmKit plays a named file only when it is a short linear PCM (or IMA4 / µ-law) clip.
-    static func isUsable(
-        filename: String,
-        exists: Bool,
-        byteCount: Int,
-        duration: TimeInterval?,
-        readable: Bool,
-        supportedEncoding: Bool
-    ) -> Bool {
-        let ext = (filename as NSString).pathExtension.lowercased()
-        guard allowedExtensions.contains(ext) else { return false }
-        guard exists, byteCount > 44, readable, supportedEncoding else { return false }
-        guard let duration, duration > 0.05, duration <= maximumSeconds else { return false }
-        return true
     }
 }
 
@@ -163,11 +150,38 @@ enum AlarmScheduleHeal {
     }
 }
 
-enum SpokenTimeUpgrade {
-    /// The spoken file replaces the alarm tone only after the file has been checked.
-    static func soundName(candidate: String?, usable: Bool) -> String? {
-        guard usable, let candidate, !candidate.isEmpty else { return nil }
-        return candidate
+enum DismissSpeech {
+    enum Action: Equatable {
+        case stop
+        case snooze
+    }
+
+    /// The time is spoken after Stop. Snooze stays quiet. The toggle defaults to on.
+    static func shouldSpeak(enabled: Bool, action: Action) -> Bool {
+        enabled && action == .stop
+    }
+}
+
+/// Later rings use the same tone as the original alarm. They are separate AlarmKit alarms so each can be stopped on its own.
+enum SpokenTimeRepeats {
+    static func companions(for alarm: Alarm, reserved: Set<UUID>, now: Date, calendar: Calendar) -> [Alarm] {
+        SpokenTimePlan.slots(for: alarm, calendar: calendar).compactMap { slot in
+            guard !slot.isPrimary else { return nil }
+            if let fixed = slot.fixed, fixed < now.addingTimeInterval(-60) { return nil }
+            guard let id = SpokenTimePlan.companionID(parent: alarm.id, offsetMinutes: slot.offsetMinutes, reserved: reserved) else {
+                return nil
+            }
+            var copy = alarm
+            copy.id = id
+            if let fixed = slot.fixed {
+                copy.schedule = .oneShot(fireAt: fixed)
+                copy.firesOnceAt = fixed
+            } else {
+                copy.schedule = .wallClock(hour: slot.hour, minute: slot.minute, repeatDays: slot.weekdays)
+                copy.firesOnceAt = nil
+            }
+            return copy
+        }
     }
 }
 

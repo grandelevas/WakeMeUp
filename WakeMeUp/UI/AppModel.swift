@@ -1565,11 +1565,26 @@ final class AppModel {
 
     func stopRinging() async {
         guard let id = ringingAlarmID else { return }
-        noteRemoteAlarmDismissed(id)
+        await dismissAlarm(id, speak: true)
+    }
+
+    /// AlarmKit's stop button already stopped the alarm and will speak. This only updates the in-app state.
+    func dismissAlarmFromSystem(_ id: UUID) async {
+        await dismissAlarm(id, speak: false)
+    }
+
+    private func dismissAlarm(_ id: UUID, speak: Bool) async {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        noteRemoteAlarmDismissed(parent)
         await coordinator.stop(id: id)
-        notifyStoppedAlarm(id)
-        retireOneTimeAlarms(rungIDs: [id])
-        ringingAlarmID = nil
+        notifyStoppedAlarm(parent)
+        retireOneTimeAlarms(rungIDs: [parent])
+        if ringingAlarmID == id || ringingAlarmID == parent {
+            ringingAlarmID = nil
+        }
+        if speak {
+            await SpokenTimeSpeaker.speakCurrentTimeIfEnabled()
+        }
     }
 
     func snoozeRinging() async {
