@@ -124,17 +124,22 @@ jobs:
   build-and-test-fallback:
     name: Build and test (iOS Simulator, macos-15)
     needs: build-and-test
-    if: ${{ always() && needs.build-and-test.result == 'cancelled' }}
+    # A compound if is skipped when the needed job is cancelled. always() lets
+    # the job start; each step then runs only for that cancellation.
+    if: always()
     runs-on: macos-15
     timeout-minutes: 120
     steps:
       - name: Check out
+        if: needs.build-and-test.result == 'cancelled'
         uses: actions/checkout@v4
 
       - name: security import accepts the legacy p12
+        if: needs.build-and-test.result == 'cancelled'
         run: ruby scripts/check-macos-p12-import.rb
 
       - name: Select Xcode
+        if: needs.build-and-test.result == 'cancelled'
         run: |
           set -euo pipefail
           if [ -d /Applications/Xcode_26.6.app ]; then
@@ -154,12 +159,15 @@ jobs:
           xcodebuild -showsdks | grep -i simulator || true
 
       - name: Install XcodeGen
+        if: needs.build-and-test.result == 'cancelled'
         run: brew install xcodegen
 
       - name: Generate the Xcode project
+        if: needs.build-and-test.result == 'cancelled'
         run: xcodegen generate
 
       - name: Choose a simulator
+        if: needs.build-and-test.result == 'cancelled'
         id: sim
         run: |
           set -euo pipefail
@@ -168,6 +176,7 @@ jobs:
           echo "Using simulator ${UDID}"
 
       - name: Build and test
+        if: needs.build-and-test.result == 'cancelled'
         run: |
           set -o pipefail
           xcodebuild test \
@@ -184,10 +193,11 @@ jobs:
             ENABLE_DEBUG_DYLIB=NO
 
       - name: Capture App Store screenshots
+        if: needs.build-and-test.result == 'cancelled'
         run: bash scripts/ci-screenshots.sh
 
       - name: Upload App Store screenshots
-        if: always()
+        if: needs.build-and-test.result == 'cancelled'
         uses: actions/upload-artifact@v4
         with:
           name: appstore-screenshots-macos-15
@@ -195,7 +205,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload test results
-        if: failure()
+        if: failure() && needs.build-and-test.result == 'cancelled'
         uses: actions/upload-artifact@v4
         with:
           name: test-results-macos-15
