@@ -1303,6 +1303,60 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
     }
 
+    func testSpokenRepeatsAnnounceTheirOwnClockTime() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parent = UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!
+        let first = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 30))!
+        let alarm = Alarm(
+            id: parent,
+            schedule: .oneShot(fireAt: first),
+            label: "Morning",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let slots = SpokenTimePlan.slots(for: alarm, calendar: calendar)
+        XCTAssertEqual(slots.count, SpokenTimePlan.repeatCount)
+        XCTAssertEqual(slots[0].hour, 6)
+        XCTAssertEqual(slots[0].minute, 30)
+        XCTAssertTrue(slots[0].isPrimary)
+        XCTAssertEqual(slots[1].hour, 6)
+        XCTAssertEqual(slots[1].minute, 35)
+        XCTAssertEqual(slots[2].minute, 40)
+        XCTAssertEqual(SpokenTimePlan.phrase(hour: 6, minute: 30, languageCode: "pl"), "Jest 6:30")
+        XCTAssertEqual(SpokenTimePlan.phrase(hour: 18, minute: 5, languageCode: "pl"), "Jest 18:05")
+        XCTAssertEqual(SpokenTimePlan.phrase(hour: 6, minute: 30, languageCode: "en"), "It's 6:30 AM")
+        XCTAssertEqual(SpokenTimePlan.phrase(hour: 18, minute: 5, languageCode: "en"), "It's 6:05 PM")
+        XCTAssertEqual(SpokenTimePlan.voiceLanguage(languageCode: "pl"), "pl-PL")
+        XCTAssertEqual(SpokenTimePlan.voiceLanguage(languageCode: "en"), "en-US")
+        let again = SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 5)
+        XCTAssertEqual(SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 5), again)
+        XCTAssertNotEqual(again, parent)
+        XCTAssertEqual(SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 0), parent)
+        let mondayLate = SpokenTimePlan.clock(hour: 23, minute: 55, addingMinutes: 5)
+        XCTAssertEqual(mondayLate.hour, 0)
+        XCTAssertEqual(mondayLate.minute, 0)
+        XCTAssertEqual(mondayLate.dayShift, 1)
+        XCTAssertEqual(SpokenTimePlan.shifted([.monday], by: 1), [.tuesday])
+        let name = SpokenTimePlan.filename(parent: parent, hour: 6, minute: 35)
+        XCTAssertTrue(name.hasPrefix("spoken-"))
+        XCTAssertTrue(name.contains("0635"))
+        XCTAssertEqual(
+            SpokenTimePlan.staleNames(existing: [name, "spoken-old.caf", "classic.wav"], keeping: [name]),
+            ["spoken-old.caf"]
+        )
+        let defaults = UserDefaults(suiteName: "wakito.tests.speak-time.\(UUID().uuidString)")!
+        XCTAssertTrue(SpeakTimeSetting.isEnabled(in: defaults))
+        SpeakTimeSetting.setEnabled(false, in: defaults)
+        XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
+    }
+
     func testWhatsNewAppearsOnlyAfterTheBuildChanges() {
         let name = "wakito.tests.release-notes"
         let defaults = UserDefaults(suiteName: name)!

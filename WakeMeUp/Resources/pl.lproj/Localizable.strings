@@ -299,6 +299,8 @@
 "sharing.queued" = "Czeka na ich telefon";
 "sharing.signIn" = "Zaloguj się do iCloud, aby udostępniać alarmy.";
 
+"settings.speakTime" = "Odczytuj godzinę";
+"settings.speakTime.help" = "Gdy alarm dzwoni, głos podaje godzinę, także przy kolejnych dzwonkach, jeśli go nie wyłączysz.";
 "settings.defaultSnooze" = "Domyślny czas drzemki alarmu";
 "settings.defaultSnooze.help" = "Tyle trwa drzemka po alarmie, gdy włączysz ją przy nowym budziku. Nie zmienia karty Drzemka.";
 "settings.title" = "Ustawienia";

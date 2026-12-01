@@ -299,6 +299,8 @@
 "sharing.queued" = "Waiting for their phone";
 "sharing.signIn" = "Sign in to iCloud to share alarms.";
 
+"settings.speakTime" = "Speak the time";
+"settings.speakTime.help" = "When an alarm rings, a voice says the time, including each later ring if you have not stopped it.";
 "settings.defaultSnooze" = "Default alarm snooze";
 "settings.defaultSnooze.help" = "Used as the snooze length when you create an alarm. It does not change the Nap tab.";
 "settings.title" = "Settings";

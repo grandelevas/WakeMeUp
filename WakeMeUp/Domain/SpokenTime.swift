@@ -1,0 +1,171 @@
+import Foundation
+
+/// An unanswered alarm is scheduled again every five minutes, each with the clock time it will actually ring.
+enum SpokenTimePlan {
+    static let intervalMinutes = 5
+    /// The original ring plus eleven later ones: one hour, then the chain stops.
+    static let repeatCount = 12
+    static let filePrefix = "spoken-"
+    /// AlarmKit loops a named sound. Keep the composed file short of the 30 second limit.
+    static let maximumSeconds = 12
+
+    struct Slot: Equatable {
+        var offsetMinutes: Int
+        var hour: Int
+        var minute: Int
+        var weekdays: [Weekday]
+        var fixed: Date?
+
+        var isPrimary: Bool { offsetMinutes == 0 }
+    }
+
+    static func slots(for alarm: Alarm, calendar: Calendar) -> [Slot] {
+        switch alarm.schedule {
+        case let .oneShot(fireAt):
+            return slots(hour: calendar.component(.hour, from: fireAt), minute: calendar.component(.minute, from: fireAt), weekdays: [], fixed: fireAt, calendar: calendar)
+        case let .wallClock(hour, minute, days):
+            if days.isEmpty, let once = alarm.firesOnceAt {
+                return slots(hour: hour, minute: minute, weekdays: [], fixed: once, calendar: calendar)
+            }
+            return slots(hour: hour, minute: minute, weekdays: days, fixed: nil, calendar: calendar)
+        }
+    }
+
+    static func slots(
+        hour: Int,
+        minute: Int,
+        weekdays: [Weekday],
+        fixed: Date?,
+        calendar: Calendar
+    ) -> [Slot] {
+        (0..<repeatCount).map { index in
+            let offset = index * intervalMinutes
+            if let fixed {
+                let date = calendar.date(byAdding: .minute, value: offset, to: fixed) ?? fixed
+                return Slot(
+                    offsetMinutes: offset,
+                    hour: calendar.component(.hour, from: date),
+                    minute: calendar.component(.minute, from: date),
+                    weekdays: [],
+                    fixed: date
+                )
+            }
+            let clock = Self.clock(hour: hour, minute: minute, addingMinutes: offset)
+            return Slot(
+                offsetMinutes: offset,
+                hour: clock.hour,
+                minute: clock.minute,
+                weekdays: shifted(weekdays, by: clock.dayShift),
+                fixed: nil
+            )
+        }
+    }
+
+    static func clock(hour: Int, minute: Int, addingMinutes: Int) -> (hour: Int, minute: Int, dayShift: Int) {
+        let total = hour * 60 + minute + addingMinutes
+        let perDay = 24 * 60
+        let dayShift = total >= 0 ? total / perDay : 0
+        let minutes = total >= 0 ? total % perDay : 0
+        return (minutes / 60, minutes % 60, dayShift)
+    }
+
+    static func shifted(_ days: [Weekday], by dayShift: Int) -> [Weekday] {
+        guard dayShift != 0 else { return days.normalized() }
+        return days.map { day in
+            let moved = (day.gregorianIndex - 1 + dayShift) % 7
+            let index = moved + 1
+            return Weekday.allCases.first { $0.gregorianIndex == index } ?? day
+        }.normalized()
+    }
+
+    static func alarmID(parent: UUID, offsetMinutes: Int) -> UUID {
+        guard offsetMinutes != 0 else { return parent }
+        var bytes = withUnsafeBytes(of: parent.uuid) { Array($0) }
+        bytes[15] = bytes[15] &+ UInt8(truncatingIfNeeded: offsetMinutes)
+        bytes[14] = bytes[14] ^ 0xA5
+        bytes[13] = bytes[13] &+ UInt8(truncatingIfNeeded: offsetMinutes / intervalMinutes)
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+
+    static func filename(parent: UUID, hour: Int, minute: Int) -> String {
+        String(format: "%@%@-%02d%02d.caf", filePrefix, parent.uuidString.lowercased(), hour, minute)
+    }
+
+    /// Polish uses 24-hour speech. English uses a 12-hour clock with AM or PM.
+    static func phrase(hour: Int, minute: Int, languageCode: String) -> String {
+        let hour = min(23, max(0, hour))
+        let minute = min(59, max(0, minute))
+        if languageCode.lowercased().hasPrefix("pl") {
+            return String(format: "Jest %d:%02d", hour, minute)
+        }
+        let period = hour >= 12 ? "PM" : "AM"
+        let hour12 = hour % 12 == 0 ? 12 : hour % 12
+        return String(format: "It's %d:%02d %@", hour12, minute, period)
+    }
+
+    static func voiceLanguage(languageCode: String) -> String {
+        languageCode.lowercased().hasPrefix("pl") ? "pl-PL" : "en-US"
+    }
+
+    static func staleNames(existing: [String], keeping: Set<String>) -> [String] {
+        existing.filter { name in
+            name.hasPrefix(filePrefix) && name.hasSuffix(".caf") && !keeping.contains(name)
+        }
+    }
+}
+
+enum SpeakTimeSetting {
+    static let key = "wakito.speakTime"
+
+    static func isEnabled(in defaults: UserDefaults) -> Bool {
+        if defaults.object(forKey: key) == nil { return true }
+        return defaults.bool(forKey: key)
+    }
+
+    static func setEnabled(_ enabled: Bool, in defaults: UserDefaults) {
+        defaults.set(enabled, forKey: key)
+    }
+}
+
+enum SpokenTimeFamily {
+    private static let key = "wakito.spokenTime.companions"
+
+    static func load(defaults: UserDefaults = .standard) -> [UUID: [UUID]] {
+        guard let data = defaults.data(forKey: key),
+              let raw = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        var map: [UUID: [UUID]] = [:]
+        for (parent, companions) in raw {
+            guard let parentID = UUID(uuidString: parent) else { continue }
+            map[parentID] = companions.compactMap(UUID.init(uuidString:))
+        }
+        return map
+    }
+
+    static func save(_ map: [UUID: [UUID]], defaults: UserDefaults = .standard) {
+        let raw = Dictionary(uniqueKeysWithValues: map.map { parent, companions in
+            (parent.uuidString, companions.map(\.uuidString))
+        })
+        if let data = try? JSONEncoder().encode(raw) {
+            defaults.set(data, forKey: key)
+        }
+    }
+
+    static func companions(of parent: UUID, defaults: UserDefaults = .standard) -> [UUID] {
+        load(defaults: defaults)[parent] ?? []
+    }
+
+    static func parent(of identifier: UUID, defaults: UserDefaults = .standard) -> UUID? {
+        load(defaults: defaults).first { _, companions in companions.contains(identifier) }?.key
+    }
+
+    static func allCompanionIDs(defaults: UserDefaults = .standard) -> [UUID] {
+        load(defaults: defaults).values.flatMap { $0 }
+    }
+}

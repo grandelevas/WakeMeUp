@@ -139,6 +139,7 @@ final class AppModel {
     var napMinutes: Int = NapSettings.defaultMinutes
     var napSoundID: String = SoundCatalog.defaultID
     var defaultAlarmSoundID: String = SoundCatalog.defaultID
+    var speakTime = true
     var defaultSnoozeMinutes: Int = DefaultSnooze.fallback
     /// Local nap timer. The Nap tab reads this directly. It is not an entry in the alarm list.
     var napSession: NapSession?
@@ -164,6 +165,7 @@ final class AppModel {
         napMinutes = NapSettings.minutes(in: .standard)
         napSoundID = NapSettings.soundID(in: .standard)
         defaultAlarmSoundID = DefaultAlarmSound.soundID(in: .standard)
+        speakTime = SpeakTimeSetting.isEnabled(in: .standard)
         defaultSnoozeMinutes = DefaultSnooze.minutes(in: .standard)
         napSession = NapSessionStore.load(from: .standard, now: .now)
         let screenshot = screenshot ?? LaunchConfiguration.seedDemo
@@ -429,6 +431,13 @@ final class AppModel {
         let sound = id.isEmpty ? SoundCatalog.defaultID : id
         napSoundID = sound
         NapSettings.setSoundID(sound, in: .standard)
+    }
+
+    func setSpeakTime(_ enabled: Bool) {
+        speakTime = enabled
+        SpeakTimeSetting.setEnabled(enabled, in: .standard)
+        coordinator.markDirty()
+        Task { await reschedule(requestAccess: false) }
     }
 
     func setDefaultAlarmSoundID(_ id: String) {
@@ -1840,7 +1849,8 @@ final class AppModel {
         let calendar = CalendarFire.scheduled(snapshot.calendarAlarms, now: .now, calendar: .current)
         if let failure = await coordinator.sync(
             alarms: listed + calendar,
-            customSounds: snapshot.customSounds
+            customSounds: snapshot.customSounds,
+            speakTime: speakTime
         ) {
             scheduleFailure = String(format: String(localized: "settings.systemAlarm.failed"), failure)
         } else {
