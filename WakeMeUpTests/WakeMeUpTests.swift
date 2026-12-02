@@ -1445,6 +1445,10 @@ final class ReleaseNotesTests: XCTestCase {
         )
         XCTAssertNil(stopped)
         XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
+        XCTAssertEqual(PersonalCloudRecord.type, "WMRoot")
+        XCTAssertEqual(PersonalCloudRecord.field, "grantJSON")
+        XCTAssertEqual(PersonalCloudRecord.name, "personal-library")
+        XCTAssertFalse(PersonalCloudRecord.name.hasPrefix("grant-"))
         XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
         XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
     }

@@ -1,6 +1,6 @@
 {
   "containerID": "iCloud.com.grandelevas.wakemeup",
-  "environmentNote": "TestFlight uses Production. WMRoot and WMVoice.Audio are already in Production. Video messages need one new optional field on the existing WMVoice record type: name Video, type Asset. Deploy that field to Production before a video upload can succeed. Reads stay by record ID. No new queryable indexes.",
+  "environmentNote": "TestFlight uses Production. WMRoot and WMVoice.Audio are already in Production. The personal library is one private WMRoot record named personal-library, stored in the existing grantJSON string. It is not shared and it is not a new record type. Video messages need one new optional field on the existing WMVoice record type: name Video, type Asset. Deploy that field to Production before a video upload can succeed. Reads stay by record ID. No new queryable indexes.",
   "recordTypes": [
     {
       "name": "WMRoot",

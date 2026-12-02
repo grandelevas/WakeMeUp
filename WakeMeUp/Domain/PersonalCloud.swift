@@ -264,9 +264,10 @@ enum PersonalSettingsStore {
 }
 
 enum PersonalCloudRecord {
-    static let type = "WMPersonal"
+    /// Production already has `WMRoot` and its String field `grantJSON`. A fixed record name in the private zone holds the library. Grant roots are named `grant-<uuid>`, so this record is never a share.
+    static let type = "WMRoot"
     static let name = "personal-library"
-    static let field = "documentJSON"
+    static let field = "grantJSON"
 }
 
 enum PersonalCloudAvailability {
