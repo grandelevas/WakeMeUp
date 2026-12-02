@@ -2,6 +2,36 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-02",
+      "changes": {
+        "en": {
+          "highlights": [
+            "An alarm goes quiet after one minute even when the iPhone is locked and Wakito is not open."
+          ],
+          "features": [
+            "What time is it? says the current time and leaves the alarm on. Stop is the second step and turns it off."
+          ],
+          "fixes": [
+            "An alarm no longer keeps ringing after a minute when the phone is locked.",
+            "The time is spoken from the alarm button, and it plays on the lock screen."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Alarm cichnie po minucie, także gdy iPhone jest zablokowany, a Wakito nie jest otwarte."
+          ],
+          "features": [
+            "Która godzina? podaje aktualną godzinę i nie wyłącza alarmu. Stop jest drugim krokiem i go wyłącza."
+          ],
+          "fixes": [
+            "Alarm nie dzwoni już dalej po minucie, gdy telefon jest zablokowany.",
+            "Godzina jest czytana z przycisku alarmu i słychać ją na zablokowanym ekranie."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-01",
       "changes": {
         "en": {

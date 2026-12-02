@@ -300,7 +300,9 @@
 "sharing.signIn" = "Sign in to iCloud to share alarms.";
 
 "settings.speakTime" = "Speak the time";
-"settings.speakTime.help" = "After you stop an alarm, a voice says the time. Snooze stays quiet.";
+"settings.speakTime.help" = "What time is it? says the time and leaves the alarm on. Stop is the button that turns it off.";
+"ringing.askTime" = "What time is it?";
+"ringing.resume" = "Resume";
 "icloud.restoring" = "Restoring from iCloud…";
 "icloud.unavailable" = "iCloud is unavailable. Changes stay on this iPhone and will sync when iCloud is back.";
 "settings.defaultSnooze" = "Default alarm snooze";

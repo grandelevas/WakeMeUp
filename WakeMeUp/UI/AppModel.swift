@@ -1657,10 +1657,25 @@ final class AppModel {
 
     func stopRinging() async {
         guard let id = ringingAlarmID else { return }
-        await dismissAlarm(id, speak: true)
+        await dismissAlarm(id, speak: false)
     }
 
-    /// The system stop button already cancelled repeats and will speak.
+    /// The lock-screen time button, or the same button while the alarm is on screen.
+    /// The tone pauses. Stop is what ends the alarm.
+    func askForTime() async {
+        guard let id = ringingAlarmID else { return }
+        coordinator.pauseForTime(id: id)
+        await SpokenTimeSpeaker.speakCurrentTimeIfEnabled()
+    }
+
+    func pauseRingingForTime(_ id: UUID) {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        if ringingAlarmID == nil {
+            ringingAlarmID = parent
+        }
+    }
+
+    /// The system stop button already cancelled the follow-up.
     func dismissAlarmFromSystem(_ id: UUID) async {
         await dismissAlarm(id, speak: false)
     }

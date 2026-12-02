@@ -166,10 +166,15 @@ final class AlarmKitEngine {
         map[parent] = nil
         SpokenTimeFamily.save(map)
         RepeatFollowUpPlan.clear(parent: parent)
+        AskTimePause.clear(parent)
     }
 
     func snooze(id: UUID) {
         try? manager.countdown(id: id)
+    }
+
+    func pause(id: UUID) {
+        try? manager.pause(id: id)
     }
 
     func alertingIDs() -> Set<UUID>? {
@@ -219,14 +224,22 @@ final class AlarmKitEngine {
     ) -> AlarmManager.AlarmConfiguration<WakeMeUpAlarmMetadata> {
         let title = alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : alarm.label
         let localizedTitle = LocalizedStringResource(stringLiteral: title)
-        let wantsSong = alarm.songLink != nil
+        let speakTime = SpeakTimeSetting.isEnabled(in: .standard) && !LaunchConfiguration.seedDemo
+        let wantsSong = alarm.songLink != nil && !speakTime
         let secondaryBehavior: AlarmPresentation.Alert.SecondaryButtonBehavior? = {
-            if wantsSong { return .custom }
+            if speakTime || wantsSong { return .custom }
             if alarm.snoozeEnabled { return .countdown }
             return nil
         }()
         let secondaryButton: AlarmButton? = {
             guard let secondaryBehavior else { return nil }
+            if speakTime {
+                return AlarmButton(
+                    text: LocalizedStringResource(stringLiteral: String(localized: "ringing.askTime")),
+                    textColor: .white,
+                    systemImageName: "speaker.wave.2"
+                )
+            }
             switch secondaryBehavior {
             case .custom:
                 return AlarmButton(
@@ -249,18 +262,26 @@ final class AlarmKitEngine {
             secondaryButton: secondaryButton,
             secondaryButtonBehavior: secondaryBehavior
         )
+        let paused = AlarmPresentation.Paused(
+            title: localizedTitle,
+            resumeButton: AlarmButton(
+                text: LocalizedStringResource(stringLiteral: String(localized: "ringing.resume")),
+                textColor: .white,
+                systemImageName: "play.fill"
+            )
+        )
         let presentation: AlarmPresentation
         let countdown: SystemAlarm.CountdownDuration?
         if let lead = alarm.countdownLead, lead > 0 {
             let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI)
+            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: paused)
             countdown = SystemAlarm.CountdownDuration(preAlert: lead, postAlert: nil)
-        } else if alarm.snoozeEnabled {
+        } else if alarm.snoozeEnabled && !speakTime {
             let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI)
+            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: paused)
             countdown = SystemAlarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(alarm.snoozeMinutes * 60))
         } else {
-            presentation = AlarmPresentation(alert: alert)
+            presentation = AlarmPresentation(alert: alert, paused: paused)
             countdown = nil
         }
         let attributes = AlarmAttributes<WakeMeUpAlarmMetadata>(
@@ -273,6 +294,7 @@ final class AlarmKitEngine {
             tintColor: AppearanceSettings.storedAccent.color
         )
         let intent: (any LiveActivityIntent)? = {
+            if speakTime { return AskTimeIntent(alarmID: alarm.id.uuidString) }
             guard let link = alarm.songLink else { return nil }
             return PlaySongIntent(alarmID: alarm.id.uuidString, songURL: link.url.absoluteString)
         }()
@@ -445,6 +467,7 @@ final class AlarmCoordinator {
     private var notificationIDs = Set<UUID>()
     private var standaloneIDs = Set<UUID>()
     private var lastCustomSounds: [CustomSound] = []
+    private var boundedNames: [String: String] = [:]
     private var ringStarted: [UUID: Date] = [:]
     private var ringWindows: [UUID: Task<Void, Never>] = [:]
 
@@ -501,7 +524,7 @@ final class AlarmCoordinator {
     func sync(alarms: [Alarm], customSounds: [CustomSound], speakTime: Bool) async -> String? {
         _ = speakTime
         let includeRepeats = !LaunchConfiguration.seedDemo
-        let keep = AlarmKitRoster.keep(
+        var keep = AlarmKitRoster.keep(
             alarms: alarms,
             extras: standaloneIDs,
             suppressedUntil: RepeatSuppression.load(),
@@ -509,6 +532,7 @@ final class AlarmCoordinator {
             now: .now,
             calendar: .current
         )
+        keep.formUnion(AskTimePause.identifiers())
         if let present = alarmKit.scheduledIDs() {
             let orphans = AlarmKitRoster.unexpected(present: present, keep: keep)
             if !orphans.isEmpty {
@@ -520,6 +544,10 @@ final class AlarmCoordinator {
             }
         }
         lastCustomSounds = customSounds
+        boundedNames = await RingBoundLibrary.filenames(
+            for: alarms.filter(\.isEnabled),
+            customSounds: customSounds
+        )
         let failure = await schedulePrimaries(alarms, customSounds: customSounds)
         if let directory = try? SoundFiles.librarySoundsDirectory() {
             SpokenTimeAudio.removeStale(in: directory, keeping: [])
@@ -535,7 +563,7 @@ final class AlarmCoordinator {
                     calendar: .current
                 ), keep.contains(pending.id) else { continue }
                 let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-                _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: nil)
+                _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: boundedNames[alarm.soundID])
                 RepeatFollowUpPlan.save(parent: alarm.id, fire: pending.fire)
                 family[alarm.id] = [pending.id]
             }
@@ -565,8 +593,9 @@ final class AlarmCoordinator {
         }
         var failure: String?
         for id in scheduleIDs {
+            if AskTimePause.contains(id) { continue }
             guard let alarm = byID[id] else { continue }
-            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: boundedNames[alarm.soundID])
             let delivery = AlarmDeliveryPolicy.decide(
                 permission: attempt.permission,
                 alarmKitAvailable: true,
@@ -653,6 +682,9 @@ final class AlarmCoordinator {
         let elapsed = Date().timeIntervalSince(started)
         let ending = RepeatFollowUp.ending(elapsed: elapsed, enteredCountdown: enteredCountdown)
         let parent = SpokenTimeFamily.parent(of: id) ?? id
+        if AskTimePause.contains(parent) {
+            return
+        }
         switch ending {
         case .userStopped:
             alarmKit.cancelChain(of: parent, stopParent: false)
@@ -668,7 +700,17 @@ final class AlarmCoordinator {
     private func finishRingWindow(_ id: UUID) async {
         let parent = SpokenTimeFamily.parent(of: id) ?? id
         guard RepeatSuppression.load()[parent] == nil else { return }
+        guard !AskTimePause.contains(parent) else { return }
         alarmKit.stop(id: id)
+    }
+
+    func pauseForTime(id: UUID) {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        AskTimePause.mark(parent)
+        alarmKit.pause(id: id)
+        if parent != id {
+            alarmKit.pause(id: parent)
+        }
     }
 
     /// One pending alarm, six minutes after this ring starts (one minute of ringing, then five minutes).
@@ -678,7 +720,7 @@ final class AlarmCoordinator {
         let fire = Date().addingTimeInterval(RepeatFollowUp.delay)
         let pending = (id: RepeatFollowUp.id(parent: parent), fire: fire)
         let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: nil)
+        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: boundedNames[alarm.soundID])
         RepeatFollowUpPlan.save(parent: parent, fire: fire)
         var family = SpokenTimeFamily.load()
         family[parent] = [pending.id]
@@ -691,7 +733,7 @@ final class AlarmCoordinator {
         let fire = Date().addingTimeInterval(TimeInterval(RepeatFollowUp.laterMinutes * 60))
         let pending = (id: RepeatFollowUp.id(parent: parent), fire: fire)
         let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: nil)
+        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: boundedNames[alarm.soundID])
         RepeatFollowUpPlan.save(parent: parent, fire: fire)
         var family = SpokenTimeFamily.load()
         family[parent] = [pending.id]

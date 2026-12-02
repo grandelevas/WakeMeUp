@@ -67,7 +67,18 @@ struct RingingView: View {
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 HStack(spacing: 16) {
-                    if alarm.snoozeEnabled {
+                    if model.speakTime {
+                        Button {
+                            Task { await model.askForTime() }
+                        } label: {
+                            Text("ringing.askTime")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("ask-time")
+                    } else if alarm.snoozeEnabled {
                         Button {
                             Task { await model.snoozeRinging() }
                         } label: {
