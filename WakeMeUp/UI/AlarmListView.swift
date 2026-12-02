@@ -31,7 +31,13 @@ struct AlarmListView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.library.alarms.isEmpty && model.library.groups.isEmpty && model.snapshot.sentAlarms.isEmpty {
+                if model.restoringFromICloud {
+                    ContentUnavailableView {
+                        ProgressView()
+                    } description: {
+                        Text("icloud.restoring")
+                    }
+                } else if model.library.alarms.isEmpty && model.library.groups.isEmpty && model.snapshot.sentAlarms.isEmpty {
                     ContentUnavailableView {
                         Label("alarms.empty.title", systemImage: "alarm")
                     } description: {
@@ -737,6 +743,16 @@ private struct SentAlarmRow: View {
                 }
                 .accessibilityIdentifier("sent-again-\(sent.commandID.uuidString)")
             }
+            Toggle(isOn: Binding(
+                get: { sent.alarm.isEnabled },
+                set: { enabled in
+                    Task { await model.setSentAlarmEnabled(commandID: sent.commandID, enabled: enabled) }
+                }
+            )) {
+                Text(sent.alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : sent.alarm.label)
+            }
+            .labelsHidden()
+            .accessibilityIdentifier("sent-toggle-\(sent.commandID.uuidString)")
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("sent-alarm-\(sent.commandID.uuidString)")
@@ -749,6 +765,7 @@ private struct SentAlarmRow: View {
                     .font(.system(size: 52, weight: .thin))
                     .monospacedDigit()
                     .lineLimit(1)
+                    .foregroundStyle(sent.alarm.isEnabled ? Color.primary : Color.secondary)
                 if !parts.period.isEmpty {
                     Text(parts.period)
                         .font(.title3)
