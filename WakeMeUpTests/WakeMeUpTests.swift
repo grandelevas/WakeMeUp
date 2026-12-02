@@ -1446,6 +1446,23 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertNil(stopped)
         XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
         XCTAssertTrue(AskTimeIntent.openAppWhenRun)
+        XCTAssertEqual(
+            AlarmKitSoundGuard.afterPreparation(.failure(CocoaError(.fileWriteUnknown)), catalogName: "classic.wav"),
+            "classic.wav"
+        )
+        XCTAssertEqual(
+            AlarmKitSoundGuard.filename(
+                override: "bounded-classic.caf",
+                fallback: "classic.wav",
+                byteCount: 28_800_068,
+                duration: 900
+            ),
+            "classic.wav"
+        )
+        XCTAssertEqual(
+            AlarmKitSoundGuard.filename(override: nil, fallback: "classic.wav", byteCount: nil, duration: nil),
+            "classic.wav"
+        )
         XCTAssertEqual(RingBoundSound.audibleSeconds, 60)
         XCTAssertEqual(RingBoundSound.systemCapSeconds, 900)
         XCTAssertGreaterThan(RingBoundSound.silenceSeconds, RepeatFollowUp.laterMinutes * 60)
