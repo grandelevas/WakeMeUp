@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-03",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Alarms ring again on their usual tone."
+          ],
+          "features": [
+            "What time is it? still says the time and leaves the alarm on. Stop turns it off."
+          ],
+          "fixes": [
+            "The long generated sound file is no longer used, so an alarm fires even when that file cannot be made."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Alarmy znowu dzwonią zwykłym dźwiękiem."
+          ],
+          "features": [
+            "Która godzina? nadal podaje godzinę i nie wyłącza alarmu. Stop go wyłącza."
+          ],
+          "fixes": [
+            "Długi wygenerowany plik dźwięku nie jest już używany, więc alarm dzwoni nawet gdy nie da się go przygotować."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-02",
       "changes": {
         "en": {

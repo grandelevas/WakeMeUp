@@ -64,7 +64,13 @@ final class AlarmKitEngine {
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
         cancel(id: alarm.id)
-        let filename = soundOverride ?? SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+        let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+        let filename = AlarmKitSoundGuard.filename(
+            override: soundOverride,
+            fallback: fallback,
+            byteCount: Self.libraryByteCount(soundOverride),
+            duration: nil
+        )
         let choice = AlarmSoundResolver.choose(
             preferredFilename: filename,
             present: presentSoundNames(preferred: filename)
@@ -123,6 +129,13 @@ final class AlarmKitEngine {
             names.insert(preferred)
         }
         return names
+    }
+
+    private static func libraryByteCount(_ filename: String?) -> Int? {
+        guard let filename, let directory = try? SoundFiles.librarySoundsDirectory() else { return nil }
+        let url = directory.appendingPathComponent(filename)
+        guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber else { return nil }
+        return size.intValue
     }
 
     private func map(_ state: AlarmManager.AuthorizationState) -> AlarmAccessState {
@@ -467,7 +480,6 @@ final class AlarmCoordinator {
     private var notificationIDs = Set<UUID>()
     private var standaloneIDs = Set<UUID>()
     private var lastCustomSounds: [CustomSound] = []
-    private var boundedNames: [String: String] = [:]
     private var ringStarted: [UUID: Date] = [:]
     private var ringWindows: [UUID: Task<Void, Never>] = [:]
 
@@ -544,10 +556,6 @@ final class AlarmCoordinator {
             }
         }
         lastCustomSounds = customSounds
-        boundedNames = await RingBoundLibrary.filenames(
-            for: alarms.filter(\.isEnabled),
-            customSounds: customSounds
-        )
         let failure = await schedulePrimaries(alarms, customSounds: customSounds)
         if let directory = try? SoundFiles.librarySoundsDirectory() {
             SpokenTimeAudio.removeStale(in: directory, keeping: [])
@@ -563,7 +571,7 @@ final class AlarmCoordinator {
                     calendar: .current
                 ), keep.contains(pending.id) else { continue }
                 let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-                _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: boundedNames[alarm.soundID])
+                _ = await alarmKit.schedule(copy, customSounds: customSounds, soundOverride: nil)
                 RepeatFollowUpPlan.save(parent: alarm.id, fire: pending.fire)
                 family[alarm.id] = [pending.id]
             }
@@ -595,7 +603,7 @@ final class AlarmCoordinator {
         for id in scheduleIDs {
             if AskTimePause.contains(id) { continue }
             guard let alarm = byID[id] else { continue }
-            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: boundedNames[alarm.soundID])
+            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
             let delivery = AlarmDeliveryPolicy.decide(
                 permission: attempt.permission,
                 alarmKitAvailable: true,
@@ -720,7 +728,7 @@ final class AlarmCoordinator {
         let fire = Date().addingTimeInterval(RepeatFollowUp.delay)
         let pending = (id: RepeatFollowUp.id(parent: parent), fire: fire)
         let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: boundedNames[alarm.soundID])
+        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: nil)
         RepeatFollowUpPlan.save(parent: parent, fire: fire)
         var family = SpokenTimeFamily.load()
         family[parent] = [pending.id]
@@ -733,7 +741,7 @@ final class AlarmCoordinator {
         let fire = Date().addingTimeInterval(TimeInterval(RepeatFollowUp.laterMinutes * 60))
         let pending = (id: RepeatFollowUp.id(parent: parent), fire: fire)
         let copy = RepeatFollowUp.alarm(pending, basedOn: alarm)
-        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: boundedNames[alarm.soundID])
+        _ = await alarmKit.schedule(copy, customSounds: lastCustomSounds, soundOverride: nil)
         RepeatFollowUpPlan.save(parent: parent, fire: fire)
         var family = SpokenTimeFamily.load()
         family[parent] = [pending.id]
