@@ -1226,6 +1226,51 @@ final class CloudKitSharingClient {
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(type, from: Data(text.utf8))
     }
+
+    func fetchPersonalJSON() async throws -> String? {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let recordID = CKRecord.ID(recordName: PersonalCloudRecord.name, zoneID: zoneID)
+        do {
+            let record = try await container.privateCloudDatabase.record(for: recordID)
+            return record[PersonalCloudRecord.field] as? String
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) { return nil }
+            throw error
+        }
+    }
+
+    func savePersonalJSON(_ json: String) async throws {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let recordID = CKRecord.ID(recordName: PersonalCloudRecord.name, zoneID: zoneID)
+        let existing: CKRecord?
+        do {
+            existing = try await container.privateCloudDatabase.record(for: recordID)
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) {
+                existing = nil
+            } else {
+                throw error
+            }
+        }
+        let record = existing ?? CKRecord(recordType: PersonalCloudRecord.type, recordID: recordID)
+        record[PersonalCloudRecord.field] = json as NSString
+        do {
+            try await commit(record, in: container.privateCloudDatabase)
+        } catch {
+            guard ExistingRecordSave.isConflict(error),
+                  let server = ExistingRecordSave.serverRecord(in: error),
+                  let serverJSON = server[PersonalCloudRecord.field] as? String else {
+                throw error
+            }
+            throw PersonalCloudConflict(serverJSON: serverJSON)
+        }
+    }
+}
+
+struct PersonalCloudConflict: Error {
+    var serverJSON: String
 }
 
 private final class ZoneSaveBox: @unchecked Sendable {

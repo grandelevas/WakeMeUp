@@ -1358,7 +1358,7 @@ final class ReleaseNotesTests: XCTestCase {
     }
 
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
-        XCTAssertEqual(SpokenTimeAudio.renderTimeoutSeconds, 4)
+        XCTAssertEqual(RepeatFollowUp.ringSeconds, 60)
         XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
         XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: nil, usable: true))
         XCTAssertEqual(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: true), "spoken-a.caf")
@@ -1411,6 +1411,90 @@ final class ReleaseNotesTests: XCTestCase {
         )
     }
 
+    func testOneFollowUpIsSixMinutesAfterTheFireAndAStopCancelsIt() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let fire = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 30))!
+        XCTAssertEqual(RepeatFollowUp.date(afterFire: fire), fire.addingTimeInterval(6 * 60))
+        XCTAssertEqual(RepeatFollowUp.ending(elapsed: 10, enteredCountdown: false), .userStopped)
+        XCTAssertEqual(RepeatFollowUp.ending(elapsed: 10, enteredCountdown: true), .snoozed)
+        XCTAssertEqual(RepeatFollowUp.ending(elapsed: 60, enteredCountdown: false), .timedOut)
+        XCTAssertFalse(RepeatFollowUp.shouldScheduleAnother(.userStopped))
+        XCTAssertTrue(RepeatFollowUp.shouldScheduleAnother(.timedOut))
+        let alarm = Alarm(
+            id: UUID(),
+            schedule: .oneShot(fireAt: fire),
+            label: "Once",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let before = fire.addingTimeInterval(-120)
+        let pending = RepeatFollowUp.pending(alarm: alarm, suppressedUntil: nil, now: before, calendar: calendar)
+        XCTAssertEqual(pending?.fire, fire.addingTimeInterval(6 * 60))
+        let stopped = RepeatFollowUp.pending(
+            alarm: alarm,
+            suppressedUntil: fire.addingTimeInterval(7 * 60),
+            now: fire.addingTimeInterval(30),
+            calendar: calendar
+        )
+        XCTAssertNil(stopped)
+        XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
+        XCTAssertEqual(PersonalCloudRecord.type, "WMRoot")
+        XCTAssertEqual(PersonalCloudRecord.field, "grantJSON")
+        XCTAssertEqual(PersonalCloudRecord.name, "personal-library")
+        XCTAssertFalse(PersonalCloudRecord.name.hasPrefix("grant-"))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
+        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
+    }
+
+    func testSwitchingOffAMissingSentAlarmDoesNotThrowAndOnRecreatesIt() throws {
+        let owner = Participant(id: UUID(), displayName: "Maja")
+        let friend = Participant(id: UUID(), displayName: "Ola")
+        var center = PermissionCenter()
+        let created = center.createInvite(owner: owner, now: .now, code: "TOGL1234", secret: "s")
+        let grant = try center.accept(code: created.inviteCode, grantee: friend, now: .now)
+        let alarm = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: [.monday]),
+            label: "Morning",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: false,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let off = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: grant.id,
+            senderID: friend.id,
+            recipientID: owner.id,
+            action: .setEnabled,
+            createdAt: .now,
+            alarm: alarm,
+            alarmID: alarm.id,
+            enabled: false
+        )
+        var library = AlarmLibrary()
+        try RemoteCommandApplier.apply(command: off, grant: grant, library: &library)
+        XCTAssertTrue(library.alarms.isEmpty)
+        var on = off
+        on.id = UUID()
+        on.enabled = true
+        on.alarm?.isEnabled = true
+        try RemoteCommandApplier.apply(command: on, grant: grant, library: &library)
+        XCTAssertEqual(library.alarms.first?.isEnabled, true)
+        XCTAssertEqual(library.alarms.first?.id, alarm.id)
+    }
+
     func testADisabledAlarmCancelsOrphanedFiveMinuteRepeats() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -1456,7 +1540,9 @@ final class ReleaseNotesTests: XCTestCase {
             calendar: calendar
         )
         XCTAssertTrue(keepOn.contains(parent))
-        XCTAssertTrue(keepOn.contains(repeatID))
+        XCTAssertTrue(keepOn.contains(RepeatFollowUp.id(parent: parent)))
+        XCTAssertFalse(keepOn.contains(repeatID))
+        XCTAssertEqual(keepOn.subtracting([parent]).count, 1)
 
         let until = now.addingTimeInterval(50 * 60)
         let suppressed = AlarmKitRoster.keep(

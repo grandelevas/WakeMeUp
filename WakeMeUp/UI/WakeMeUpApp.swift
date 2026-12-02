@@ -15,6 +15,12 @@ struct WakeMeUpApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .onChange(of: model.appearanceRevision) { _, _ in
+                    let record = AppearanceRecord.load(from: .standard)
+                    appearance.theme = record.theme
+                    appearance.accent = record.accent
+                    appearance.icon = record.icon
+                }
                 .environment(appearance)
                 .environment(\.appAccent, appearance.accent.color)
                 .tint(appearance.accent.color)

@@ -10,6 +10,13 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if let notice = model.iCloudNotice {
+                Section {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Section {
                 Text("settings.tagline")
                     .font(.title3.weight(.semibold))
@@ -124,6 +131,7 @@ struct SettingsView: View {
                 set: { theme in
                     appearance.theme = theme
                     appearance.persist()
+                    model.notePersonalSettingsChanged()
                 }
             )) {
                 ForEach(AppTheme.allCases) { theme in
@@ -140,6 +148,7 @@ struct SettingsView: View {
                         Button {
                             appearance.accent = accent
                             appearance.persist()
+                            model.notePersonalSettingsChanged()
                         } label: {
                             ZStack {
                                 Circle()

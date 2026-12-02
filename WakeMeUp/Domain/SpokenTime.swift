@@ -116,6 +116,14 @@ enum SpokenTimePlan {
         return String(format: "It's %d:%02d %@", hour12, minute, period)
     }
 
+    static func currentPhrase(at date: Date, languageCode: String, calendar: Calendar) -> String {
+        phrase(
+            hour: calendar.component(.hour, from: date),
+            minute: calendar.component(.minute, from: date),
+            languageCode: languageCode
+        )
+    }
+
     static func voiceLanguage(languageCode: String) -> String {
         languageCode.lowercased().hasPrefix("pl") ? "pl-PL" : "en-US"
     }
@@ -171,6 +179,109 @@ enum SpokenTimeUpgrade {
     }
 }
 
+enum RepeatFollowUp {
+    /// The alarm sound loops for this long. The next ring is five minutes after that minute ends.
+    static let ringSeconds: TimeInterval = 60
+    static let laterMinutes = 5
+    static var delay: TimeInterval { ringSeconds + TimeInterval(laterMinutes * 60) }
+
+    enum Ending: Equatable {
+        case userStopped
+        case timedOut
+        case snoozed
+    }
+
+    static func date(afterFire fire: Date) -> Date {
+        fire.addingTimeInterval(delay)
+    }
+
+    /// One pending repeat per alarm. The salt does not match the old five-minute chain.
+    static func id(parent: UUID) -> UUID {
+        var bytes = withUnsafeBytes(of: parent.uuid) { Array($0) }
+        bytes[0] = bytes[0] ^ 0x5A
+        bytes[1] = bytes[1] &+ 0x6E
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+
+    static func ending(elapsed: TimeInterval, enteredCountdown: Bool) -> Ending {
+        if enteredCountdown { return .snoozed }
+        if elapsed + 5 >= ringSeconds { return .timedOut }
+        return .userStopped
+    }
+
+    static func shouldScheduleAnother(_ ending: Ending) -> Bool {
+        ending == .timedOut
+    }
+
+    /// The fire we are in, or the next one if it has not started. Nil when nothing is left to ring.
+    static func occurrenceFire(alarm: Alarm, now: Date, calendar: Calendar) -> Date? {
+        let lookback = now.addingTimeInterval(-delay)
+        if let recent = alarm.schedule.nextFireDate(from: lookback, calendar: calendar),
+           recent <= now,
+           now < date(afterFire: recent) {
+            return recent
+        }
+        return alarm.schedule.nextFireDate(from: now, calendar: calendar)
+    }
+
+    static func pending(
+        alarm: Alarm,
+        suppressedUntil: Date?,
+        now: Date,
+        calendar: Calendar
+    ) -> (id: UUID, fire: Date)? {
+        guard alarm.isEnabled else { return nil }
+        if let saved = RepeatFollowUpPlan.fire(parent: alarm.id), saved > now {
+            if let suppressedUntil, saved < suppressedUntil { return nil }
+            return (id(parent: alarm.id), saved)
+        }
+        guard let started = occurrenceFire(alarm: alarm, now: now, calendar: calendar) else { return nil }
+        let follow = date(afterFire: started)
+        if let suppressedUntil, follow < suppressedUntil { return nil }
+        guard follow > now else { return nil }
+        return (id(parent: alarm.id), follow)
+    }
+
+    static func alarm(_ pending: (id: UUID, fire: Date), basedOn alarm: Alarm) -> Alarm {
+        var copy = alarm
+        copy.id = pending.id
+        copy.schedule = .oneShot(fireAt: pending.fire)
+        copy.firesOnceAt = pending.fire
+        copy.isEnabled = true
+        return copy
+    }
+}
+
+enum RepeatFollowUpPlan {
+    private static let key = "wakito.repeat.followFire"
+
+    static func save(parent: UUID, fire: Date, defaults: UserDefaults = .standard) {
+        var map = stored(defaults)
+        map[parent.uuidString] = fire.timeIntervalSince1970
+        defaults.set(map, forKey: key)
+    }
+
+    static func clear(parent: UUID, defaults: UserDefaults = .standard) {
+        var map = stored(defaults)
+        map[parent.uuidString] = nil
+        defaults.set(map, forKey: key)
+    }
+
+    static func fire(parent: UUID, defaults: UserDefaults = .standard) -> Date? {
+        guard let stamp = stored(defaults)[parent.uuidString] else { return nil }
+        return Date(timeIntervalSince1970: stamp)
+    }
+
+    private static func stored(_ defaults: UserDefaults) -> [String: Double] {
+        defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
+    }
+}
+
 enum AlarmKitRoster {
     /// AlarmKit ids that are not an enabled, future alarm or one of its remaining repeats.
     static func unexpected(present: Set<UUID>, keep: Set<UUID>) -> [UUID] {
@@ -193,11 +304,13 @@ enum AlarmKitRoster {
                 keep.insert(alarm.id)
             }
             guard includeRepeats else { continue }
-            for slot in slots where !slot.isPrimary {
-                guard keepsCompanion(slot, parent: alarm.id, suppressedUntil: suppressedUntil, now: now, calendar: calendar) else {
-                    continue
-                }
-                keep.insert(SpokenTimePlan.alarmID(parent: alarm.id, offsetMinutes: slot.offsetMinutes))
+            if let pending = RepeatFollowUp.pending(
+                alarm: alarm,
+                suppressedUntil: suppressedUntil[alarm.id],
+                now: now,
+                calendar: calendar
+            ) {
+                keep.insert(pending.id)
             }
         }
         return keep
@@ -250,8 +363,12 @@ enum RepeatSuppression {
     }
 
     static func record(_ parent: UUID, now: Date = .now, defaults: UserDefaults = .standard) {
+        record(parent, until: now.addingTimeInterval(RepeatFollowUp.delay + 60), now: now, defaults: defaults)
+    }
+
+    static func record(_ parent: UUID, until: Date, now: Date = .now, defaults: UserDefaults = .standard) {
         var map = load(defaults: defaults)
-        map[parent] = deadline(from: now)
+        map[parent] = until
         save(pruning(map, now: now), defaults: defaults)
     }
 

@@ -106,6 +106,9 @@ final class AppModel {
         cloud: UbiquitousStringStore(store: .default)
     )
     private var started = false
+    private var applyingCloud = false
+    private var personalRevisions = PersonalRevisions.load(from: .standard)
+    private var personalPush: Task<Void, Never>?
     private var refreshing = false
     /// A refresh that starts while one is already running must not be dropped.
     private var refreshAgain = false
@@ -145,6 +148,9 @@ final class AppModel {
     var napSoundID: String = SoundCatalog.defaultID
     var defaultAlarmSoundID: String = SoundCatalog.defaultID
     var speakTime = true
+    var restoringFromICloud = false
+    var iCloudNotice: String?
+    var appearanceRevision = 0
     var defaultSnoozeMinutes: Int = DefaultSnooze.fallback
     /// Local nap timer. The Nap tab reads this directly. It is not an entry in the alarm list.
     var napSession: NapSession?
@@ -185,6 +191,7 @@ final class AppModel {
             snapshot = DemoData.make()
         } else {
             snapshot = loaded
+            restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: loaded, demo: false)
         }
         coordinator = AlarmCoordinator()
         if let explicitCloudKit {
@@ -250,8 +257,19 @@ final class AppModel {
         await removeNapsFromAlarmList()
         retireOneTimeAlarms()
         retireCalendarAlarms()
+        if personalRevisions.settingsModifiedAt == .distantPast {
+            personalRevisions.note(previous: .empty(profile: snapshot.profile), next: snapshot, now: .now)
+            personalRevisions.touchSettings(at: .now)
+            personalRevisions.save(to: .standard)
+        }
         authorization = coordinator.accessState()
         notificationAllowed = await coordinator.notificationStatus() == .authorized
+        if restoringFromICloud {
+            await syncPersonalCloud()
+            restoringFromICloud = false
+        } else {
+            Task { await syncPersonalCloud() }
+        }
         await reschedule(requestAccess: false)
         await restoreNapAlarm()
         if let ids = coordinator.alertingIDs() {
@@ -428,23 +446,27 @@ final class AppModel {
         let clamped = NapSettings.clamped(minutes)
         napMinutes = clamped
         NapSettings.setMinutes(clamped, in: .standard)
+        notePersonalSettingsChanged()
     }
 
     func setDefaultSnoozeMinutes(_ minutes: Int) {
         let clamped = DefaultSnooze.clamped(minutes)
         defaultSnoozeMinutes = clamped
         DefaultSnooze.setMinutes(clamped, in: .standard)
+        notePersonalSettingsChanged()
     }
 
     func setNapSoundID(_ id: String) {
         let sound = id.isEmpty ? SoundCatalog.defaultID : id
         napSoundID = sound
         NapSettings.setSoundID(sound, in: .standard)
+        notePersonalSettingsChanged()
     }
 
     func setSpeakTime(_ enabled: Bool) {
         speakTime = enabled
         SpeakTimeSetting.setEnabled(enabled, in: .standard)
+        notePersonalSettingsChanged()
         coordinator.markDirty()
         Task { await reschedule(requestAccess: false) }
     }
@@ -453,6 +475,7 @@ final class AppModel {
         let resolved = DefaultAlarmSound.resolved(id, availableCustomIDs: Set(snapshot.customSounds.map(\.id)))
         defaultAlarmSoundID = resolved
         DefaultAlarmSound.setSoundID(resolved, in: .standard)
+        notePersonalSettingsChanged()
     }
 
     /// Reads Settings again. A value remembered at launch is not used for a new alarm.
@@ -1072,6 +1095,7 @@ final class AppModel {
                 }
             }
         }
+        await syncPersonalCloud()
         await reschedule(requestAccess: false)
         await flushPendingCommands()
         await cloudKit.ensureDatabaseSubscriptions()
@@ -1430,6 +1454,70 @@ final class AppModel {
         )
     }
 
+    func setSentAlarmEnabled(commandID: UUID, enabled: Bool) async {
+        let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
+        var missing: [String] = []
+        for sent in targets {
+            guard let cloudKit, let grant = grantForRecipient(sent.recipientID) else {
+                missing.append(sent.recipientName)
+                continue
+            }
+            let writingAsOwner = grant.owner.id == snapshot.profile.id
+            var command = SentAlarmToggle.command(
+                sent: sent,
+                enabled: enabled,
+                senderID: snapshot.profile.id,
+                senderName: PersonName.nonempty(snapshot.profile.displayName),
+                grantID: grant.id,
+                now: .now,
+                calendar: .current
+            )
+            command.senderUserRecordName = await cloudKit.currentUserRecordName()
+            let alarm = command.alarm ?? sent.alarm
+            do {
+                if writingAsOwner {
+                    guard grant.grantee?.id == sent.recipientID else { throw PermissionError.notAllowed }
+                } else {
+                    _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: sent.recipientID)
+                }
+                try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
+                rememberOutgoing(
+                    command: command,
+                    alarm: alarm,
+                    grant: grant,
+                    recipientID: sent.recipientID,
+                    friendGroup: nil,
+                    replacingCommandID: sent.commandID,
+                    immediately: false,
+                    installed: nil,
+                    queued: false
+                )
+            } catch {
+                let kind = ShareFailureKind.classify(error)
+                if kind == .network || kind == .timedOut {
+                    rememberOutgoing(
+                        command: command,
+                        alarm: alarm,
+                        grant: grant,
+                        recipientID: sent.recipientID,
+                        friendGroup: nil,
+                        replacingCommandID: sent.commandID,
+                        immediately: false,
+                        installed: nil,
+                        queued: true
+                    )
+                    continue
+                }
+                unreachableGrantIDs.insert(grant.id)
+                reportCloud(error)
+            }
+        }
+        if !missing.isEmpty {
+            statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
+            statusNotice = String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", "))
+        }
+    }
+
     func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
         let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
         var missing: [String] = []
@@ -1569,11 +1657,26 @@ final class AppModel {
 
     func stopRinging() async {
         guard let id = ringingAlarmID else { return }
-        noteRemoteAlarmDismissed(id)
+        await dismissAlarm(id, speak: true)
+    }
+
+    /// The system stop button already cancelled repeats and will speak.
+    func dismissAlarmFromSystem(_ id: UUID) async {
+        await dismissAlarm(id, speak: false)
+    }
+
+    private func dismissAlarm(_ id: UUID, speak: Bool) async {
+        let parent = SpokenTimeFamily.parent(of: id) ?? id
+        noteRemoteAlarmDismissed(parent)
         await coordinator.stop(id: id)
-        notifyStoppedAlarm(id)
-        retireOneTimeAlarms(rungIDs: [id])
-        ringingAlarmID = nil
+        notifyStoppedAlarm(parent)
+        retireOneTimeAlarms(rungIDs: [parent])
+        if ringingAlarmID == id || ringingAlarmID == parent {
+            ringingAlarmID = nil
+        }
+        if speak {
+            await SpokenTimeSpeaker.speakCurrentTimeIfEnabled()
+        }
     }
 
     func snoozeRinging() async {
@@ -2138,12 +2241,99 @@ final class AppModel {
     }
 
     private func update(_ body: (inout LibrarySnapshot) -> Void) {
+        let previous = snapshot
         var copy = snapshot
         body(&copy)
         snapshot = copy
         if !suppressPermissionBanner {
             store.save(copy)
         }
+        guard !applyingCloud, !suppressPermissionBanner else { return }
+        personalRevisions.note(previous: previous, next: copy, now: .now)
+        personalRevisions.save(to: .standard)
+        schedulePersonalPush()
+    }
+
+    func notePersonalSettingsChanged() {
+        guard !applyingCloud, !suppressPermissionBanner else { return }
+        personalRevisions.touchSettings(at: .now)
+        personalRevisions.save(to: .standard)
+        schedulePersonalPush()
+    }
+
+    private func schedulePersonalPush() {
+        personalPush?.cancel()
+        personalPush = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            await self?.syncPersonalCloud()
+        }
+    }
+
+    private func syncPersonalCloud() async {
+        guard AppConfig.activatesCloudKit, let cloudKit else { return }
+        do {
+            let remote = try await cloudKit.fetchPersonalJSON()
+            try await mergePersonalCloud(remoteJSON: remote, cloudKit: cloudKit, allowRetry: true)
+            iCloudNotice = nil
+        } catch {
+            iCloudNotice = String(localized: "icloud.unavailable")
+        }
+    }
+
+    private func mergePersonalCloud(remoteJSON: String?, cloudKit: CloudKitSharingClient, allowRetry: Bool) async throws {
+        let local = personalRevisions.document(
+            from: snapshot,
+            settings: PersonalSettingsStore.capture(
+                profile: snapshot.profile,
+                defaults: .standard,
+                modifiedAt: personalRevisions.settingsModifiedAt
+            )
+        )
+        let remote = remoteJSON.flatMap(PersonalCloudDocument.decode)
+        let merged = remote.map { PersonalCloudDocument.merge(local: local, remote: $0) } ?? local
+        let localJSON = PersonalCloudDocument.json(local)
+        let mergedJSON = PersonalCloudDocument.json(merged)
+        if mergedJSON != localJSON {
+            applyPersonalCloud(merged)
+        }
+        guard let mergedJSON, mergedJSON != remoteJSON else { return }
+        do {
+            try await cloudKit.savePersonalJSON(mergedJSON)
+        } catch let conflict as PersonalCloudConflict where allowRetry {
+            try await mergePersonalCloud(remoteJSON: conflict.serverJSON, cloudKit: cloudKit, allowRetry: false)
+        }
+    }
+
+    private func applyPersonalCloud(_ document: PersonalCloudDocument) {
+        applyingCloud = true
+        defer { applyingCloud = false }
+        let fresh = document.applying(to: snapshot)
+        let adoptProfile = snapshot.library.alarms.isEmpty && snapshot.permissions.grants.isEmpty
+        update { snapshot in
+            snapshot.library = fresh.library
+            snapshot.friendGroups = fresh.friendGroups
+            snapshot.permissions.grants = fresh.permissions.grants
+            snapshot.sentAlarms = fresh.sentAlarms
+            snapshot.calendarAlarms = fresh.calendarAlarms
+            snapshot.profile.displayName = fresh.profile.displayName
+            if adoptProfile {
+                snapshot.profile.id = document.settings.profileID
+            }
+        }
+        PersonalSettingsStore.apply(document.settings, defaults: .standard)
+        speakTime = document.settings.speakTime
+        defaultAlarmSoundID = document.settings.defaultSoundID
+        defaultSnoozeMinutes = document.settings.snoozeMinutes
+        napMinutes = document.settings.napMinutes
+        napSoundID = document.settings.napSoundID
+        if let name = PersonName.nonempty(document.settings.displayName) {
+            ownNames.save(name)
+        }
+        appearanceRevision += 1
+        personalRevisions = PersonalRevisions(document: document)
+        personalRevisions.save(to: .standard)
+        Task { await reschedule(requestAccess: false) }
     }
 
     private func updateInvite() -> ShareGrant {
