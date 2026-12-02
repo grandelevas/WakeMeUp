@@ -1411,7 +1411,7 @@ final class ReleaseNotesTests: XCTestCase {
         )
     }
 
-    func testOneFollowUpIsSixMinutesAfterTheFireAndAStopCancelsIt() {
+    func testOneFollowUpIsSixMinutesAfterTheFireAndAStopCancelsIt() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let fire = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 6, minute: 30))!
@@ -1445,12 +1445,24 @@ final class ReleaseNotesTests: XCTestCase {
         )
         XCTAssertNil(stopped)
         XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
+        XCTAssertTrue(AskTimeIntent.openAppWhenRun)
+        XCTAssertEqual(RingBoundSound.audibleSeconds, 60)
+        XCTAssertEqual(RingBoundSound.systemCapSeconds, 900)
+        XCTAssertGreaterThan(RingBoundSound.silenceSeconds, RepeatFollowUp.laterMinutes * 60)
         XCTAssertEqual(PersonalCloudRecord.type, "WMRoot")
         XCTAssertEqual(PersonalCloudRecord.field, "grantJSON")
         XCTAssertEqual(PersonalCloudRecord.name, "personal-library")
         XCTAssertFalse(PersonalCloudRecord.name.hasPrefix("grant-"))
         XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
-        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
+        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
+        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .askTime))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bounded-test-\(UUID().uuidString).caf")
+        let tone: [Int16] = [1000, -1000, 500, -500]
+        try CAFLinearPCM.write(tone: tone, toneFrames: 8, silenceFrames: 4, sampleRate: 16_000, to: url)
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(data.prefix(4), Data([0x63, 0x61, 0x66, 0x66]))
+        XCTAssertEqual(data.count, CAFLinearPCM.headerBytes + 12 * 2)
+        try? FileManager.default.removeItem(at: url)
     }
 
     func testSwitchingOffAMissingSentAlarmDoesNotThrowAndOnRecreatesIt() throws {

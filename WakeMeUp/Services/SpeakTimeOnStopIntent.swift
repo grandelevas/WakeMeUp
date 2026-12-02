@@ -6,11 +6,12 @@ import os
 
 private let speechLog = Logger(subsystem: "com.grandelevas.wakemeup", category: "SpokenTime")
 
-/// AlarmKit runs this from the lock screen or Dynamic Island without opening Wakito.
-/// `openAppWhenRun` is false, so the system only launches the app process in the background.
+/// The system's Stop button. It ends the alarm and cancels the follow-up. It does not speak.
+/// Speaking happens on the other button, which has to bring the app forward so audio can play
+/// while the phone is locked.
 struct SpeakTimeOnStopIntent: LiveActivityIntent {
     static var title: LocalizedStringResource = "Stop alarm"
-    static var description = IntentDescription("Stops the alarm and says the time.")
+    static var description = IntentDescription("Stops the alarm and cancels the next ring.")
     static var openAppWhenRun: Bool = false
 
     @Parameter(title: "Alarm ID")
@@ -27,6 +28,32 @@ struct SpeakTimeOnStopIntent: LiveActivityIntent {
                 await model.dismissAlarmFromSystem(identifier)
             }
         }
+        return .result()
+    }
+}
+
+/// First action on the lock screen. Pauses the tone, says the time, and leaves the alarm in place.
+/// `openAppWhenRun` is true because a locked phone silences app audio until this process is in front.
+struct AskTimeIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "What time is it?"
+    static var description = IntentDescription("Says the time and leaves the alarm on.")
+    static var openAppWhenRun: Bool = true
+
+    @Parameter(title: "Alarm ID")
+    var alarmID: String
+
+    init() { alarmID = "" }
+
+    init(alarmID: String) { self.alarmID = alarmID }
+
+    func perform() async throws -> some IntentResult {
+        if let identifier = UUID(uuidString: alarmID) {
+            await MainActor.run {
+                AlarmManagerBridge.pauseForTime(identifier)
+                AppRuntime.model?.pauseRingingForTime(identifier)
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(400))
         await SpokenTimeSpeaker.speakCurrentTimeIfEnabled()
         return .result()
     }
@@ -50,13 +77,25 @@ enum AlarmManagerBridge {
         map[parent] = nil
         SpokenTimeFamily.save(map)
         RepeatFollowUpPlan.clear(parent: parent)
+        AskTimePause.clear(parent)
+    }
+
+    @MainActor
+    static func pauseForTime(_ identifier: UUID) {
+        let parent = SpokenTimeFamily.parent(of: identifier) ?? identifier
+        AskTimePause.mark(parent)
+        try? AlarmManager.shared.pause(id: identifier)
+        if parent != identifier {
+            try? AlarmManager.shared.pause(id: parent)
+        }
     }
 }
 
 enum DismissSpeech {
-    enum Action: Equatable { case stop, snooze }
+    enum Action: Equatable { case askTime, stop, snooze }
+    /// The time is spoken from the first button. Stop and snooze stay quiet.
     static func shouldSpeak(enabled: Bool, action: Action) -> Bool {
-        enabled && action == .stop
+        enabled && action == .askTime
     }
 }
 
@@ -66,7 +105,7 @@ enum SpokenTimeSpeaker {
     private static var lastSpoken = Date.distantPast
 
     static func speakCurrentTimeIfEnabled(now: Date = .now, defaults: UserDefaults = .standard) async {
-        guard DismissSpeech.shouldSpeak(enabled: SpeakTimeSetting.isEnabled(in: defaults), action: .stop) else { return }
+        guard DismissSpeech.shouldSpeak(enabled: SpeakTimeSetting.isEnabled(in: defaults), action: .askTime) else { return }
         guard !LaunchConfiguration.seedDemo else { return }
         lock.lock()
         if now.timeIntervalSince(lastSpoken) < 3 {
@@ -75,7 +114,7 @@ enum SpokenTimeSpeaker {
         }
         lastSpoken = now
         lock.unlock()
-        let code = Locale.current.language.languageCode?.identifier ?? "en"
+        let code = Bundle.main.preferredLocalizations.first.map { String($0.prefix(2)) } ?? "en"
         let phrase = SpokenTimePlan.currentPhrase(at: now, languageCode: code, calendar: .current)
         await speak(phrase, languageCode: code)
     }

@@ -47,11 +47,16 @@ final class GroupReorderUITests: XCTestCase {
     }
 
     /// A drag preview can leave a second element with the same identifier. Use the topmost one.
+    /// Wait for one match before snapshotting the tree. A snapshot while the app is still
+    /// launching times out the whole query.
     private func row(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         let query = app.descendants(matching: .any).matching(identifier: identifier)
-        let visible = query.allElementsBoundByIndex.filter { $0.exists && $0.isHittable }
-        let matches = visible.isEmpty ? query.allElementsBoundByIndex.filter(\.exists) : visible
-        guard matches.count > 1 else { return query.firstMatch }
+        let first = query.firstMatch
+        guard first.waitForExistence(timeout: 1) else { return first }
+        let indexed = query.allElementsBoundByIndex.filter(\.exists)
+        let visible = indexed.filter(\.isHittable)
+        let matches = visible.isEmpty ? indexed : visible
+        guard matches.count > 1 else { return first }
         return matches.min { lhs, rhs in
             if abs(lhs.frame.minY - rhs.frame.minY) > 1 { return lhs.frame.minY < rhs.frame.minY }
             return lhs.frame.height < rhs.frame.height
