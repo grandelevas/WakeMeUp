@@ -1446,6 +1446,36 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertNil(stopped)
         XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
         XCTAssertTrue(AskTimeIntent.openAppWhenRun)
+        XCTAssertTrue(AskTimeSpeech.bringsAppForward)
+        XCTAssertTrue(AskTimeSpeech.activatesSessionBeforeSpeaking)
+        XCTAssertTrue(AskTimeSpeech.leavesTonePaused)
+        XCTAssertEqual(AskTimeSpeech.sessionCategory, .playback)
+        XCTAssertEqual(AskTimeSpeech.sessionMode, .spokenAudio)
+        XCTAssertEqual(
+            AskTimeSpeech.steps(enabled: true, secondsSinceLastSpeech: 10),
+            [.pauseTone, .speak, .stayPaused]
+        )
+        XCTAssertEqual(
+            AskTimeSpeech.steps(enabled: true, secondsSinceLastSpeech: 1),
+            [.pauseTone, .stayPaused]
+        )
+        XCTAssertEqual(
+            AskTimeSpeech.steps(enabled: false, secondsSinceLastSpeech: 10),
+            [.pauseTone, .stayPaused]
+        )
+        XCTAssertEqual(AskTimeSpeech.languageCode(preferredLocalizations: ["pl"]), "pl")
+        XCTAssertEqual(
+            SpokenTimePlan.currentPhrase(
+                at: Date(timeIntervalSince1970: 1_764_500_000),
+                languageCode: AskTimeSpeech.languageCode(preferredLocalizations: ["pl-PL"]),
+                calendar: {
+                    var calendar = Calendar(identifier: .gregorian)
+                    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+                    return calendar
+                }()
+            ).hasPrefix("Jest "),
+            true
+        )
         XCTAssertEqual(
             AlarmKitSoundGuard.afterPreparation(.failure(CocoaError(.fileWriteUnknown)), catalogName: "classic.wav"),
             "classic.wav"
@@ -1564,14 +1594,19 @@ final class ReleaseNotesTests: XCTestCase {
             alarms: [disabled],
             extras: [],
             suppressedUntil: [:],
-            includeRepeats: true,
+            includeRepeats: false,
             now: now,
             calendar: calendar
         )
         XCTAssertTrue(keepOn.contains(parent))
-        XCTAssertTrue(keepOn.contains(RepeatFollowUp.id(parent: parent)))
+        XCTAssertFalse(keepOn.contains(RepeatFollowUp.id(parent: parent)))
         XCTAssertFalse(keepOn.contains(repeatID))
-        XCTAssertEqual(keepOn.subtracting([parent]).count, 1)
+        let followUp = RepeatFollowUp.id(parent: parent)
+        let presentOn: Set<UUID> = [parent, followUp, repeatID]
+        let stillThere = AlarmKitRoster.unexpected(present: presentOn, keep: keepOn)
+        XCTAssertTrue(stillThere.contains(followUp))
+        XCTAssertTrue(stillThere.contains(repeatID))
+        XCTAssertFalse(stillThere.contains(parent))
 
         let until = now.addingTimeInterval(50 * 60)
         let suppressed = AlarmKitRoster.keep(

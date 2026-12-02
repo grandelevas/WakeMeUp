@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-04",
+      "changes": {
+        "en": {
+          "highlights": [
+            "An alarm rings on its usual tone until you turn it off. It does not ring again five minutes later."
+          ],
+          "features": [
+            "What time is it? pauses the alarm and says the time. Turn off ends it."
+          ],
+          "fixes": [
+            "Extra alarms left by earlier versions are removed when the app opens."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Alarm dzwoni zwykłym dźwiękiem, aż go wyłączysz. Nie dzwoni ponownie pięć minut później."
+          ],
+          "features": [
+            "Która godzina? wstrzymuje alarm i podaje godzinę. Wyłącz kończy alarm."
+          ],
+          "fixes": [
+            "Dodatkowe alarmy z poprzednich wersji znikają po otwarciu aplikacji."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-03",
       "changes": {
         "en": {

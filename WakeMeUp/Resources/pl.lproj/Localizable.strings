@@ -300,8 +300,9 @@
 "sharing.signIn" = "Zaloguj się do iCloud, aby udostępniać alarmy.";
 
 "settings.speakTime" = "Odczytuj godzinę";
-"settings.speakTime.help" = "Która godzina? podaje godzinę i nie wyłącza alarmu. Dopiero Stop go wyłącza.";
+"settings.speakTime.help" = "Która godzina? wstrzymuje dźwięk i podaje godzinę. Wyłącz kończy alarm. Po odczytaniu dźwięk zostaje wyciszony, aż go wyłączysz albo wznowisz.";
 "ringing.askTime" = "Która godzina?";
+"ringing.turnOff" = "Wyłącz";
 "ringing.resume" = "Wznów";
 "icloud.restoring" = "Przywracanie z iCloud…";
 "icloud.unavailable" = "iCloud jest niedostępny. Zmiany zostają na tym iPhonie i zsynchronizują się, gdy iCloud wróci.";

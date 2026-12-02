@@ -74,8 +74,7 @@ struct RingingView: View {
                             Text("ringing.askTime")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.white)
+                        .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .accessibilityIdentifier("ask-time")
                     } else if alarm.snoozeEnabled {
@@ -89,15 +88,28 @@ struct RingingView: View {
                         .tint(.white)
                         .controlSize(.large)
                     }
-                    Button {
-                        Task { await model.stopRinging() }
-                    } label: {
-                        Text("song.stop")
-                            .frame(maxWidth: .infinity)
+                    if model.speakTime {
+                        Button {
+                            Task { await model.stopRinging() }
+                        } label: {
+                            Text("ringing.turnOff")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("stop-alarm")
+                    } else {
+                        Button {
+                            Task { await model.stopRinging() }
+                        } label: {
+                            Text("song.stop")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("stop-alarm")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("stop-alarm")
                 }
             }
             .padding(24)
