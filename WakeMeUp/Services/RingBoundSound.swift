@@ -51,7 +51,7 @@ enum CAFLinearPCM {
             throw CocoaError(.fileWriteUnknown)
         }
         let audioBytes = (toneFrames + silenceFrames) * 2
-        FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let handle = try FileHandle(forWritingTo: url)
         defer { try? handle.close() }
@@ -107,22 +107,22 @@ enum CAFLinearPCM {
 private extension Data {
     mutating func append(bigEndian value: UInt16) {
         var big = value.bigEndian
-        withUnsafeBytes(of: &big) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: &big) { append(contentsOf: $0) }
     }
 
     mutating func append(bigEndian value: UInt32) {
         var big = value.bigEndian
-        withUnsafeBytes(of: &big) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: &big) { append(contentsOf: $0) }
     }
 
     mutating func append(bigEndian value: Int64) {
         var big = value.bigEndian
-        withUnsafeBytes(of: &big) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: &big) { append(contentsOf: $0) }
     }
 
     mutating func append(bigEndian value: Double) {
         var bits = value.bitPattern.bigEndian
-        withUnsafeBytes(of: &bits) { append(contentsOf: $0) }
+        Swift.withUnsafeBytes(of: &bits) { append(contentsOf: $0) }
     }
 }
 
