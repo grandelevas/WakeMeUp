@@ -56,7 +56,8 @@ final class AlarmKitEngine {
     func schedule(
         _ alarm: Alarm,
         customSounds: [CustomSound],
-        soundOverride: String? = nil
+        soundOverride: String? = nil,
+        overrideDuration: TimeInterval? = nil
     ) async -> AlarmKitAttempt {
         let permission = await requestAccess()
         guard permission == .authorized else {
@@ -69,7 +70,7 @@ final class AlarmKitEngine {
             override: soundOverride,
             fallback: fallback,
             byteCount: Self.libraryByteCount(soundOverride),
-            duration: nil
+            duration: overrideDuration
         )
         let choice = AlarmSoundResolver.choose(
             preferredFilename: filename,
@@ -577,7 +578,54 @@ final class AlarmCoordinator {
             }
         }
         SpokenTimeFamily.save(family)
+        await applyQuietRing(alarms.filter(\.isEnabled), customSounds: customSounds)
         return failure
+    }
+
+    /// The catalog tone is already scheduled. A quiet file is attempted only after that, and only
+    /// when it passes the size and format checks. A rejected file schedules the catalog tone again.
+    private func applyQuietRing(_ alarms: [Alarm], customSounds: [CustomSound]) async {
+        guard QuietRingSetting.isEnabled(in: .standard), !LaunchConfiguration.seedDemo else {
+            QuietRingLog.record(QuietRingPlan.status(fallback: "catalog", scheduled: "catalog", detail: "experiment off"))
+            return
+        }
+        var notes: [String] = []
+        for alarm in alarms {
+            let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+            let report = await QuietRingBuilder.prepare(alarmKitName: fallback)
+            let steps = QuietRingPlan.steps(experimentOn: true, report: report)
+            guard let name = steps.compactMap({ step -> String? in
+                if case let .quietFile(name) = step { return name }
+                return nil
+            }).first, let report else {
+                notes.append(QuietRingPlan.status(fallback: fallback, scheduled: fallback, detail: "quiet file not used"))
+                continue
+            }
+            let attempt = await alarmKit.schedule(
+                alarm,
+                customSounds: customSounds,
+                soundOverride: name,
+                overrideDuration: report.duration
+            )
+            let accepted = attempt.permission == .authorized && attempt.namedSoundError == nil
+            if QuietRingPlan.afterQuietAttempt(namedSoundAccepted: accepted) != nil {
+                _ = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+                notes.append(QuietRingPlan.status(
+                    fallback: fallback,
+                    scheduled: fallback,
+                    detail: "quiet file rejected (\(attempt.namedSoundError ?? "unknown"))"
+                ))
+            } else {
+                notes.append(QuietRingPlan.status(
+                    fallback: fallback,
+                    scheduled: name,
+                    detail: String(format: "quiet file %.0fs %.1fKB", report.duration, Double(report.byteCount) / 1024)
+                ))
+            }
+        }
+        let text = notes.joined(separator: "\n")
+        QuietRingLog.record(text)
+        alarmLog.error("quiet ring \(text, privacy: .public)")
     }
 
     /// Puts every enabled alarm on AlarmKit with its normal tone before any speech is rendered.

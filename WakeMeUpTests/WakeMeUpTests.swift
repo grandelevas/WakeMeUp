@@ -1463,6 +1463,40 @@ final class ReleaseNotesTests: XCTestCase {
             AlarmKitSoundGuard.filename(override: nil, fallback: "classic.wav", byteCount: nil, duration: nil),
             "classic.wav"
         )
+        let rejected = QuietFileReport(name: "quiet-classic.caf", byteCount: 28_800_068, duration: 900, readable: true, format: "ima4")
+        XCTAssertFalse(rejected.isAcceptable)
+        XCTAssertEqual(QuietRingPlan.steps(experimentOn: true, report: rejected), [.catalogTone])
+        let accepted = QuietFileReport(name: "quiet-classic.caf", byteCount: 1_500_000, duration: 7 * 60, readable: true, format: "ima4")
+        XCTAssertTrue(accepted.isAcceptable)
+        XCTAssertEqual(
+            QuietRingPlan.steps(experimentOn: true, report: accepted),
+            [.catalogTone, .quietFile("quiet-classic.caf")]
+        )
+        XCTAssertEqual(QuietRingPlan.steps(experimentOn: false, report: accepted), [.catalogTone])
+        XCTAssertEqual(QuietRingPlan.afterQuietAttempt(namedSoundAccepted: false), .restoreCatalogTone)
+        XCTAssertNil(QuietRingPlan.afterQuietAttempt(namedSoundAccepted: true))
+        XCTAssertEqual(
+            AlarmKitSoundGuard.filename(override: "quiet-classic.caf", fallback: "classic.wav", byteCount: 1_500_000, duration: 7 * 60),
+            "quiet-classic.caf"
+        )
+        XCTAssertEqual(
+            AlarmKitSoundGuard.filename(override: "quiet-classic.caf", fallback: "classic.wav", byteCount: nil, duration: nil),
+            "classic.wav"
+        )
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("quiet-ima4-\(UUID().uuidString).caf")
+        let written = try QuietRingBuilder.write(
+            samples: [0.2, -0.2],
+            sampleRate: 8_000,
+            toneFrames: 8_000,
+            totalFrames: 16_000,
+            to: url,
+            name: "quiet-probe.caf"
+        )
+        XCTAssertTrue(written.readable)
+        XCTAssertEqual(written.format, "ima4")
+        XCTAssertGreaterThan(written.duration, 1)
+        XCTAssertFalse(written.isAcceptable, "A two-second probe is not long enough to replace the catalog tone.")
+        try? FileManager.default.removeItem(at: url)
         XCTAssertEqual(RingBoundSound.audibleSeconds, 60)
         XCTAssertEqual(RingBoundSound.systemCapSeconds, 900)
         XCTAssertGreaterThan(RingBoundSound.silenceSeconds, RepeatFollowUp.laterMinutes * 60)
@@ -1473,13 +1507,13 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
         XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
         XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .askTime))
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bounded-test-\(UUID().uuidString).caf")
+        let pcmURL = FileManager.default.temporaryDirectory.appendingPathComponent("bounded-test-\(UUID().uuidString).caf")
         let tone: [Int16] = [1000, -1000, 500, -500]
-        try CAFLinearPCM.write(tone: tone, toneFrames: 8, silenceFrames: 4, sampleRate: 16_000, to: url)
-        let data = try Data(contentsOf: url)
+        try CAFLinearPCM.write(tone: tone, toneFrames: 8, silenceFrames: 4, sampleRate: 16_000, to: pcmURL)
+        let data = try Data(contentsOf: pcmURL)
         XCTAssertEqual(data.prefix(4), Data([0x63, 0x61, 0x66, 0x66]))
         XCTAssertEqual(data.count, CAFLinearPCM.headerBytes + 12 * 2)
-        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: pcmURL)
     }
 
     func testSwitchingOffAMissingSentAlarmDoesNotThrowAndOnRecreatesIt() throws {

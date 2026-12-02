@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-04",
+      "changes": {
+        "en": {
+          "highlights": [
+            "An experimental sound tries to go quiet after about a minute. The usual tone is scheduled first and is used if that file is rejected."
+          ],
+          "features": [
+            "Settings shows which alarm sound was scheduled, and can force the usual tone."
+          ],
+          "fixes": [
+            "A sound file that AlarmKit cannot use no longer replaces the tone that rings."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Eksperymentalny dźwięk próbuje zamilknąć po około minucie. Zwykły dźwięk jest ustawiany pierwszy i zostaje, gdy plik zostanie odrzucony."
+          ],
+          "features": [
+            "Ustawienia pokazują, który dźwięk alarmu został ustawiony, i pozwalają wymusić zwykły dźwięk."
+          ],
+          "fixes": [
+            "Plik dźwięku, którego AlarmKit nie może użyć, nie zastępuje już dźwięku, który dzwoni."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-03",
       "changes": {
         "en": {

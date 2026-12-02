@@ -148,6 +148,8 @@ final class AppModel {
     var napSoundID: String = SoundCatalog.defaultID
     var defaultAlarmSoundID: String = SoundCatalog.defaultID
     var speakTime = true
+    var quietRing = true
+    var alarmSoundNote = ""
     var restoringFromICloud = false
     var iCloudNotice: String?
     var appearanceRevision = 0
@@ -177,6 +179,8 @@ final class AppModel {
         napSoundID = NapSettings.soundID(in: .standard)
         defaultAlarmSoundID = DefaultAlarmSound.soundID(in: .standard)
         speakTime = SpeakTimeSetting.isEnabled(in: .standard)
+        quietRing = QuietRingSetting.isEnabled(in: .standard)
+        alarmSoundNote = QuietRingLog.current()
         defaultSnoozeMinutes = DefaultSnooze.minutes(in: .standard)
         napSession = NapSessionStore.load(from: .standard, now: .now)
         let screenshot = screenshot ?? LaunchConfiguration.seedDemo
@@ -468,6 +472,12 @@ final class AppModel {
         SpeakTimeSetting.setEnabled(enabled, in: .standard)
         notePersonalSettingsChanged()
         coordinator.markDirty()
+        Task { await reschedule(requestAccess: false) }
+    }
+
+    func setQuietRing(_ enabled: Bool) {
+        quietRing = enabled
+        QuietRingSetting.setEnabled(enabled, in: .standard)
         Task { await reschedule(requestAccess: false) }
     }
 
@@ -2013,6 +2023,7 @@ final class AppModel {
             scheduleFailure = nil
         }
         refreshVideoNoticeArms()
+        alarmSoundNote = QuietRingLog.current()
     }
 
     func noteRemoteAlarmFired(_ id: UUID, at date: Date = .now) {

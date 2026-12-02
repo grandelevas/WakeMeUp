@@ -301,6 +301,8 @@
 
 "settings.speakTime" = "Speak the time";
 "settings.speakTime.help" = "What time is it? says the time and leaves the alarm on. Stop is the button that turns it off.";
+"settings.quietRing" = "One minute, then quiet";
+"settings.quietRing.help" = "Experimental. The usual tone is scheduled first, so the alarm still fires if this fails. When it works, the sound is about one minute of the tone and then silence. Turn this off to keep the usual tone.";
 "ringing.askTime" = "What time is it?";
 "ringing.resume" = "Resume";
 "icloud.restoring" = "Restoring from iCloud…";

@@ -301,6 +301,8 @@
 
 "settings.speakTime" = "Odczytuj godzinę";
 "settings.speakTime.help" = "Która godzina? podaje godzinę i nie wyłącza alarmu. Dopiero Stop go wyłącza.";
+"settings.quietRing" = "Minuta, potem cisza";
+"settings.quietRing.help" = "Eksperyment. Najpierw ustawiany jest zwykły dźwięk, więc alarm zadzwoni, nawet gdy to się nie uda. Gdy się uda, słychać około minuty dźwięku, a potem ciszę. Wyłącz, żeby zostać przy zwykłym dźwięku.";
 "ringing.askTime" = "Która godzina?";
 "ringing.resume" = "Wznów";
 "icloud.restoring" = "Przywracanie z iCloud…";

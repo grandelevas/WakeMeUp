@@ -41,6 +41,23 @@ struct SettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            Section {
+                Toggle(isOn: Binding(
+                    get: { model.quietRing },
+                    set: { model.setQuietRing($0) }
+                )) {
+                    Text("settings.quietRing")
+                }
+                Text("settings.quietRing.help")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if !model.alarmSoundNote.isEmpty {
+                    Text(model.alarmSoundNote)
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("alarm-sound-note")
+                }
+            }
             Section("settings.defaultSnooze") {
                 Stepper(
                     value: Binding(
