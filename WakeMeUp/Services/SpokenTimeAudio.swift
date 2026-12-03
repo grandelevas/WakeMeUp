@@ -55,6 +55,10 @@ enum SpokenTimeAudio {
             let file = try AVAudioFile(forWriting: destination, settings: fileSettings, commonFormat: .pcmFormatInt16, interleaved: true)
             guard let ready = convert(mixed, to: file.processingFormat) else { return false }
             try file.write(from: ready)
+            try? FileManager.default.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: destination.path
+            )
             logWrittenFile(destination)
             let speechPeak = peak(in: destination, afterFrame: toneFrames)
             let playable = isPlayable(destination) && speechPeak > 0
@@ -86,8 +90,10 @@ enum SpokenTimeAudio {
               let mixed = duration(destination),
               let toneURL,
               let toneSeconds = duration(toneURL) else { return false }
-        let added = mixed - min(toneSeconds, AlarmSoundCheck.maximumSeconds - 0.3)
-        return added >= 0.25 && peak(in: destination, afterFrame: 0) > 0
+        let added = mixed - min(toneSeconds, SpokenFileFormat.alertingSeconds - 0.3)
+        return mixed <= SpokenFileFormat.alertingSeconds + 0.05
+            && added >= 0.25
+            && peak(in: destination, afterFrame: 0) > 0
     }
 
     static func isPlayable(_ url: URL) -> Bool {
@@ -181,7 +187,12 @@ enum SpokenTimeAudio {
         let outputRate = format.sampleRate
         guard sourceRate > 0, outputRate > 0, speechFrames > 0 else { return nil }
         let fullOutputFrames = Int((Double(file.length) / sourceRate * outputRate).rounded())
-        guard let plan = SpokenTimeMix.plan(toneFrames: fullOutputFrames, speechFrames: speechFrames, sampleRate: outputRate) else {
+        guard let plan = SpokenTimeMix.plan(
+            toneFrames: fullOutputFrames,
+            speechFrames: speechFrames,
+            sampleRate: outputRate,
+            maximumSeconds: SpokenFileFormat.alertingSeconds
+        ) else {
             return nil
         }
         let sourceNeeded = Int((Double(plan.toneFrames) * sourceRate / outputRate).rounded(.up))

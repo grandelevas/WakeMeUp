@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-08",
+      "changes": {
+        "en": {
+          "highlights": [
+            "The spoken sound stays within 12 seconds, the length that has actually rung, with the time once at the end of the loop."
+          ],
+          "features": [
+            "Settings includes Diagnostics, with a Copy button, showing each AlarmKit alarm, its sound file, and the schedule log."
+          ],
+          "fixes": [
+            "Replacing the tone with a longer spoken file no longer leaves the alarm missing if that replacement is rejected."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Plik z godziną ma najwyżej 12 sekund, czyli długość, która naprawdę dzwoniła, a godzina jest na końcu pętli."
+          ],
+          "features": [
+            "W Ustawieniach jest Diagnostyka z przyciskiem Kopiuj: alarmy AlarmKit, plik dźwięku i dziennik ustawiania."
+          ],
+          "fixes": [
+            "Odrzucona podmiana dźwięku nie zostawia alarmu bez żadnego ustawienia."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-07",
       "changes": {
         "en": {

@@ -162,9 +162,14 @@ enum SpokenTimeMix {
         max(0, available)
     }
 
-    /// Frames of ringtone to keep so the ringtone plus the phrase is at most 30 seconds.
+    /// Frames of ringtone to keep so the ringtone plus the phrase fits in `maximumSeconds`.
     /// A ringtone that already fits is unchanged. A longer one is shortened.
-    static func plan(toneFrames: Int, speechFrames: Int, sampleRate: Double) -> Plan? {
+    static func plan(
+        toneFrames: Int,
+        speechFrames: Int,
+        sampleRate: Double,
+        maximumSeconds: TimeInterval = SpokenTimeMix.maximumSeconds
+    ) -> Plan? {
         guard toneFrames > 0, speechFrames > 0, sampleRate > 0 else { return nil }
         let limit = Int((maximumSeconds * sampleRate).rounded(.down))
         guard speechFrames < limit else { return nil }
@@ -196,6 +201,33 @@ enum SpokenFileFormat {
     static let channels = 1
     static let bitDepth = 16
     static let maximumSeconds = AlarmSoundCheck.maximumSeconds
+    /// Every generated file that has actually rung was at most this long. Bundled tones are 12 seconds.
+    /// A longer file was accepted by AlarmKit and then the alarm never alerted.
+    static let alertingSeconds: TimeInterval = 12
+}
+
+/// The catalog tone is stored under the alarm id first. The spoken file replaces that same id.
+/// A rejected replace does not cancel the id, so the catalog alarm is still there.
+struct AlarmScheduleBook: Equatable {
+    var sounds: [UUID: String]
+    var cancelled: Set<UUID>
+
+    static func afterSave(
+        id: UUID,
+        catalog: String,
+        catalogAccepted: Bool,
+        spoken: String?,
+        spokenAccepted: Bool
+    ) -> AlarmScheduleBook {
+        var sounds: [UUID: String] = [:]
+        if catalogAccepted {
+            sounds[id] = catalog
+        }
+        if spokenAccepted, let spoken, !spoken.isEmpty {
+            sounds[id] = spoken
+        }
+        return AlarmScheduleBook(sounds: sounds, cancelled: [])
+    }
 }
 
 /// `AVSpeechSynthesizer.write` calls back with an empty buffer before any audio and again when it is done.
