@@ -300,7 +300,7 @@
 "sharing.signIn" = "Sign in to iCloud to share alarms.";
 
 "settings.speakTime" = "Speak the time";
-"settings.speakTime.help" = "What time is it? pauses the alarm and says the time. Turn off ends it. The tone stays quiet after the time is spoken until you turn it off or resume.";
+"settings.speakTime.help" = "While an alarm rings, the voice says the time once each time the ringtone plays. What time is it? also says it and pauses the tone.";
 "ringing.askTime" = "What time is it?";
 "ringing.turnOff" = "Turn off";
 "ringing.resume" = "Resume";

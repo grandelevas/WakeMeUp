@@ -6,8 +6,6 @@ enum SpokenTimePlan {
     /// The original ring plus eleven later ones: one hour, then the chain stops.
     static let repeatCount = 12
     static let filePrefix = "spoken-"
-    /// AlarmKit loops a named sound. Keep the composed file short of the 30 second limit.
-    static let maximumSeconds = 12
 
     struct Slot: Equatable {
         var offsetMinutes: Int
@@ -132,6 +130,23 @@ enum SpokenTimePlan {
         existing.filter { name in
             name.hasPrefix(filePrefix) && name.hasSuffix(".caf") && !keeping.contains(name)
         }
+    }
+}
+
+/// #73/#75 spoke the time every few seconds because the file was two seconds of tone plus speech, and AlarmKit looped that short file.
+/// The mix is now the whole ringtone, then the phrase once, so each loop of the ringtone says the time once.
+enum SpokenTimeMix {
+    static let maximumSeconds: TimeInterval = AlarmSoundCheck.maximumSeconds
+
+    static func accepts(toneSeconds: TimeInterval, speechSeconds: TimeInterval) -> Bool {
+        toneSeconds >= 0.2
+            && speechSeconds >= 0.2
+            && toneSeconds + speechSeconds <= maximumSeconds
+    }
+
+    /// Use every frame of the ringtone. A two-second slice is what made the phrase repeat so often.
+    static func toneFrameCount(available: Int) -> Int {
+        max(0, available)
     }
 }
 
