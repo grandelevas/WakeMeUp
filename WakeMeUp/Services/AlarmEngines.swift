@@ -67,11 +67,12 @@ final class AlarmKitEngine {
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
         let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+        let safeOverride = AlarmFirePlan.soundFilename(catalog: fallback, override: soundOverride)
         let filename = AlarmKitSoundGuard.filename(
-            override: soundOverride,
+            override: safeOverride == fallback ? nil : safeOverride,
             fallback: fallback,
-            byteCount: Self.libraryByteCount(soundOverride),
-            duration: overrideDuration
+            byteCount: safeOverride == fallback ? nil : Self.libraryByteCount(safeOverride),
+            duration: safeOverride == fallback ? nil : overrideDuration
         )
         let choice = AlarmSoundResolver.choose(
             preferredFilename: filename,
@@ -102,7 +103,7 @@ final class AlarmKitEngine {
         do {
             try await submit(alarm, sound: .default)
             alarmLog.info("Scheduled AlarmKit alarm \(alarm.id.uuidString, privacy: .public) with the system sound")
-            return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil)
+            return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil, scheduledSound: "default")
         } catch {
             let message = error.localizedDescription
             alarmLog.error("AlarmKit system sound failed: \(message, privacy: .public)")
@@ -238,35 +239,41 @@ final class AlarmKitEngine {
     ) -> AlarmManager.AlarmConfiguration<WakeMeUpAlarmMetadata> {
         let title = alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : alarm.label
         let localizedTitle = LocalizedStringResource(stringLiteral: title)
-        let speakTime = SpeakTimeSetting.isEnabled(in: .standard) && !LaunchConfiguration.seedDemo
         let turnOff = AlarmButton(
             text: LocalizedStringResource(stringLiteral: String(localized: "ringing.turnOff")),
             textColor: .white,
             systemImageName: "stop.circle"
         )
-        let wantsSong = alarm.songLink != nil
+        let plan = AlarmFirePlan.decide(
+            catalogName: "tone",
+            spokenFilename: nil,
+            snoozeEnabled: alarm.snoozeEnabled,
+            countdownLead: alarm.countdownLead,
+            hasSong: alarm.songLink != nil
+        )
         let secondaryBehavior: AlarmPresentation.Alert.SecondaryButtonBehavior? = {
-            if wantsSong { return .custom }
-            if alarm.snoozeEnabled { return .countdown }
-            return nil
+            switch plan.secondary {
+            case .none: return nil
+            case .song: return .custom
+            case .snooze: return .countdown
+            }
         }()
         let secondaryButton: AlarmButton? = {
-            guard let secondaryBehavior else { return nil }
-            switch secondaryBehavior {
-            case .custom:
+            switch plan.secondary {
+            case .none:
+                return nil
+            case .song:
                 return AlarmButton(
                     text: LocalizedStringResource(stringLiteral: String(localized: "song.play")),
                     textColor: .white,
                     systemImageName: "music.note"
                 )
-            case .countdown:
+            case .snooze:
                 return AlarmButton(
                     text: LocalizedStringResource(stringLiteral: String(localized: "ringing.snooze")),
                     textColor: .white,
                     systemImageName: "zzz"
                 )
-            @unknown default:
-                return nil
             }
         }()
         let alert = AlarmPresentation.Alert(
@@ -283,21 +290,16 @@ final class AlarmKitEngine {
                 systemImageName: "play.fill"
             )
         )
-        let shape = AlarmScheduleShape.decide(
-            speakTime: speakTime,
-            snoozeEnabled: alarm.snoozeEnabled,
-            countdownLead: alarm.countdownLead
-        )
         let presentation: AlarmPresentation
         let countdown: SystemAlarm.CountdownDuration?
-        if let lead = alarm.countdownLead, lead > 0 {
+        if plan.hasCountdown {
             let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: shape.includesPaused ? paused : nil)
-            countdown = SystemAlarm.CountdownDuration(preAlert: lead, postAlert: nil)
-        } else if shape.hasCountdown, alarm.snoozeEnabled {
-            let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: shape.includesPaused ? paused : nil)
-            countdown = SystemAlarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(alarm.snoozeMinutes * 60))
+            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: plan.includesPaused ? paused : nil)
+            if let lead = alarm.countdownLead, lead > 0 {
+                countdown = SystemAlarm.CountdownDuration(preAlert: lead, postAlert: nil)
+            } else {
+                countdown = SystemAlarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(alarm.snoozeMinutes * 60))
+            }
         } else {
             presentation = AlarmPresentation(alert: alert)
             countdown = nil
@@ -536,6 +538,7 @@ final class AlarmCoordinator {
     }
 
     func sync(alarms: [Alarm], customSounds: [CustomSound], speakTime: Bool) async -> String? {
+        _ = speakTime
         let includeRepeats = false
         let keep = AlarmKitRoster.keep(
             alarms: alarms,
@@ -556,94 +559,22 @@ final class AlarmCoordinator {
             }
         }
         lastCustomSounds = customSounds
-        let spoken = await prepareSpokenFiles(alarms, customSounds: customSounds, speakTime: speakTime)
-        let failure = await schedulePrimaries(
-            alarms,
-            customSounds: customSounds,
-            spoken: spoken.files,
-            refreshPlainTone: spoken.refreshPlainTone
-        )
+        let failure = await schedulePrimaries(alarms, customSounds: customSounds)
+        if let directory = try? SoundFiles.librarySoundsDirectory() {
+            SpokenTimeAudio.removeStale(in: directory, keeping: [])
+        }
         SpokenTimeFamily.save([:])
         return failure
     }
 
-    /// Writes the ringtone-plus-phrase file before AlarmKit is asked to schedule. Speech has to happen while the app is still in front.
-    private func prepareSpokenFiles(
-        _ alarms: [Alarm],
-        customSounds: [CustomSound],
-        speakTime: Bool
-    ) async -> SpokenPreparation {
-        guard speakTime, !LaunchConfiguration.seedDemo, let directory = try? SoundFiles.librarySoundsDirectory() else {
-            var refresh = false
-            if let directory = try? SoundFiles.librarySoundsDirectory() {
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-                refresh = !SpokenTimePlan.staleNames(existing: names, keeping: []).isEmpty
-                SpokenTimeAudio.removeStale(in: directory, keeping: [])
-            }
-            return SpokenPreparation(files: [:], refreshPlainTone: refresh)
-        }
-        let code = SpokenTimePlan.languageCode(preferredLocalizations: Bundle.main.preferredLocalizations)
-        var ready: [UUID: PreparedSpoken] = [:]
-        var keep = Set<String>()
-        for alarm in alarms where alarm.isEnabled {
-            let hour: Int
-            let minute: Int
-            switch alarm.schedule {
-            case let .wallClock(wallHour, wallMinute, _):
-                hour = wallHour
-                minute = wallMinute
-            case let .oneShot(fireAt):
-                hour = Calendar.current.component(.hour, from: fireAt)
-                minute = Calendar.current.component(.minute, from: fireAt)
-            }
-            let name = SpokenTimePlan.filename(parent: alarm.id, hour: hour, minute: minute, soundID: alarm.soundID)
-            let destination = directory.appendingPathComponent(name)
-            let catalog = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
-            let wrote = await SpokenTimeAudio.render(
-                phrase: SpokenTimePlan.phrase(hour: hour, minute: minute, languageCode: code),
-                languageCode: code,
-                toneURL: SoundFiles.previewURL(for: alarm.soundID, customSounds: customSounds),
-                destination: destination
-            )
-            let duration = SpokenTimeAudio.duration(destination)
-            let bytes = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize)
-            let speechPeak = wrote ? SpokenTimeAudio.peak(in: destination, afterFrame: 0) : 0
-            let choice = SpokenTimeSchedule.choose(
-                catalogName: catalog,
-                spokenFilename: name,
-                existsInLibrarySounds: FileManager.default.fileExists(atPath: destination.path),
-                duration: duration,
-                byteCount: bytes,
-                speechPeak: speechPeak
-            )
-            alarmLog.info("spoken prepare \(alarm.id.uuidString, privacy: .public) \(choice.soundName, privacy: .public) \(choice.reason, privacy: .public) duration \(duration ?? -1, privacy: .public) bytes \(bytes ?? 0, privacy: .public)")
-            if choice.usesSpokenFile, let duration {
-                ready[alarm.id] = PreparedSpoken(filename: name, duration: duration)
-                keep.insert(name)
-            }
-        }
-        SpokenTimeAudio.removeStale(in: directory, keeping: keep)
-        return SpokenPreparation(files: ready, refreshPlainTone: false)
-    }
-
-    /// Schedules with the spoken file when it was prepared. Otherwise the catalog tone, so the alarm still fires.
-    private func schedulePrimaries(
-        _ alarms: [Alarm],
-        customSounds: [CustomSound],
-        spoken: [UUID: PreparedSpoken],
-        refreshPlainTone: Bool
-    ) async -> String? {
+    /// Every enabled alarm is submitted again with the catalog tone. Build 74 left alarms pointing at a generated file, and those did not alert.
+    private func schedulePrimaries(_ alarms: [Alarm], customSounds: [CustomSound]) async -> String? {
         let plan = AlarmSyncPlan.make(previous: lastSynced, current: alarms)
         let present = alarmKit.scheduledIDs()
         let heal = AlarmPresence.missing(enabled: alarms.filter(\.isEnabled).map(\.id), present: present)
         var scheduleIDs = AlarmScheduleHeal.ids(changed: plan.schedule, missing: heal)
-        for id in spoken.keys where !scheduleIDs.contains(id) {
-            scheduleIDs.append(id)
-        }
-        if refreshPlainTone {
-            for alarm in alarms where alarm.isEnabled && !scheduleIDs.contains(alarm.id) {
-                scheduleIDs.append(alarm.id)
-            }
+        for alarm in alarms where alarm.isEnabled && !scheduleIDs.contains(alarm.id) {
+            scheduleIDs.append(alarm.id)
         }
         if !heal.isEmpty {
             alarmLog.error("healing \(heal.count, privacy: .public) alarms missing from AlarmKit")
@@ -661,18 +592,14 @@ final class AlarmCoordinator {
         var failure: String?
         for id in scheduleIDs {
             guard let alarm = byID[id] else { continue }
-            let prepared = spoken[id]
-            var attempt = await alarmKit.schedule(
-                alarm,
-                customSounds: customSounds,
-                soundOverride: prepared?.filename,
-                overrideDuration: prepared?.duration
-            )
-            if let prepared, attempt.scheduledSound != prepared.filename {
-                alarmLog.error("spoken file \(prepared.filename, privacy: .public) was not scheduled (\(attempt.namedSoundError ?? attempt.scheduledSound ?? "none", privacy: .public)); using the plain tone")
-                if attempt.namedSoundError != nil || attempt.permission != .authorized {
-                    attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
-                }
+            let catalog = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
+            let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+            if attempt.scheduledSound == nil {
+                alarmLog.error("schedule did not succeed for \(id.uuidString, privacy: .public) named \(attempt.namedSoundError ?? "none", privacy: .public) default \(attempt.defaultSoundError ?? "none", privacy: .public)")
+            } else if attempt.scheduledSound != catalog && attempt.scheduledSound != "default" {
+                alarmLog.error("schedule used \(attempt.scheduledSound ?? "none", privacy: .public) instead of \(catalog, privacy: .public)")
+            } else {
+                alarmLog.info("schedule succeeded for \(id.uuidString, privacy: .public) with \(attempt.scheduledSound ?? "none", privacy: .public)")
             }
             let delivery = AlarmDeliveryPolicy.decide(
                 permission: attempt.permission,
@@ -684,11 +611,10 @@ final class AlarmCoordinator {
             case .alarmKit, .alarmKitSystemSound:
                 alarmKitIDs.insert(id)
                 notificationIDs.remove(id)
-                alarmLog.info("scheduled \(id.uuidString, privacy: .public) sound \(attempt.scheduledSound ?? "system", privacy: .public)")
             case .notificationFallback:
                 alarmKitIDs.remove(id)
                 notificationIDs.insert(id)
-                await notifications.schedule(alarm, customSounds: customSounds, soundOverride: prepared?.filename)
+                await notifications.schedule(alarm, customSounds: customSounds, soundOverride: nil)
             case .blocked(let message):
                 alarmKitIDs.remove(id)
                 notificationIDs.remove(id)
@@ -741,14 +667,4 @@ final class AlarmCoordinator {
         let parent = SpokenTimeFamily.parent(of: id) ?? id
         alarmKit.cancelChain(of: parent, stopParent: false)
     }
-}
-
-private struct PreparedSpoken {
-    var filename: String
-    var duration: TimeInterval
-}
-
-private struct SpokenPreparation {
-    var files: [UUID: PreparedSpoken]
-    var refreshPlainTone: Bool
 }

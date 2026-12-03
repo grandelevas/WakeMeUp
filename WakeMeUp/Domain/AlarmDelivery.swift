@@ -63,6 +63,79 @@ enum AlarmScheduleShape: Equatable {
     }
 }
 
+/// Build 74 gave AlarmKit a generated file in Library/Sounds. The call could succeed and the alarm still never alerted.
+/// Build 72 scheduled the catalog tone and the alarm fired. The spoken file is not used.
+enum AlarmFirePlan {
+    enum Secondary: Equatable {
+        case none
+        case snooze
+        case song
+    }
+
+    struct Decision: Equatable {
+        var soundName: String
+        var hasCountdown: Bool
+        var includesPaused: Bool
+        var secondary: Secondary
+    }
+
+    static func decide(
+        catalogName: String,
+        spokenFilename: String?,
+        snoozeEnabled: Bool,
+        countdownLead: TimeInterval?,
+        hasSong: Bool
+    ) -> Decision {
+        _ = spokenFilename
+        let shape = AlarmScheduleShape.decide(
+            speakTime: false,
+            snoozeEnabled: snoozeEnabled,
+            countdownLead: countdownLead
+        )
+        let secondary: Secondary
+        if hasSong {
+            secondary = .song
+        } else if snoozeEnabled && shape.hasCountdown {
+            secondary = .snooze
+        } else {
+            secondary = .none
+        }
+        return Decision(
+            soundName: catalogName,
+            hasCountdown: shape.hasCountdown,
+            includesPaused: shape.hasCountdown && shape.includesPaused,
+            secondary: secondary
+        )
+    }
+
+    /// A generated spoken file never replaces the catalog tone.
+    static func soundFilename(catalog: String, override: String?) -> String {
+        guard let override, !override.isEmpty else { return catalog }
+        if override.hasPrefix(SpokenTimePlan.filePrefix) || override.hasPrefix("bounded-") {
+            return catalog
+        }
+        return override
+    }
+}
+
+/// Configurations AlarmKit rejects, which leaves no alarm scheduled.
+enum AlarmKitRejection {
+    static func problems(
+        hasCountdown: Bool,
+        includesPaused: Bool,
+        secondary: AlarmFirePlan.Secondary
+    ) -> [String] {
+        var problems: [String] = []
+        if includesPaused && !hasCountdown {
+            problems.append("paused screen without a countdown")
+        }
+        if secondary == .snooze && !hasCountdown {
+            problems.append("snooze button without a countdown")
+        }
+        return problems
+    }
+}
+
 enum AlarmSoundResolver {
     /// AlarmKit `.named` only sees the app bundle root and Library/Sounds.
     /// Prefer `classic.wav`. If that file is not there, use the system alarm sound

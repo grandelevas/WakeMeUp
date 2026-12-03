@@ -1424,27 +1424,16 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(spokenURL.pathExtension, "caf")
         let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: toneFrames)
         XCTAssertGreaterThan(speechPeak, 1_000)
-        let bytes = (try spokenURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let choice = SpokenTimeSchedule.choose(
+        let fired = AlarmFirePlan.decide(
             catalogName: "classic.wav",
             spokenFilename: spokenURL.lastPathComponent,
-            existsInLibrarySounds: true,
-            duration: SpokenTimeAudio.duration(spokenURL),
-            byteCount: bytes,
-            speechPeak: speechPeak
+            snoozeEnabled: true,
+            countdownLead: nil,
+            hasSong: false
         )
-        XCTAssertTrue(choice.usesSpokenFile)
-        XCTAssertEqual(choice.soundName, spokenURL.lastPathComponent)
-        let missing = SpokenTimeSchedule.choose(
-            catalogName: "classic.wav",
-            spokenFilename: spokenURL.lastPathComponent,
-            existsInLibrarySounds: false,
-            duration: 14,
-            byteCount: bytes,
-            speechPeak: speechPeak
-        )
-        XCTAssertFalse(missing.usesSpokenFile)
-        XCTAssertEqual(missing.soundName, "classic.wav")
+        XCTAssertEqual(fired.soundName, "classic.wav")
+        XCTAssertEqual(AlarmFirePlan.soundFilename(catalog: "classic.wav", override: spokenURL.lastPathComponent), "classic.wav")
+        XCTAssertTrue(AlarmKitRejection.problems(hasCountdown: fired.hasCountdown, includesPaused: fired.includesPaused, secondary: fired.secondary).isEmpty)
     }
 
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
@@ -1545,6 +1534,46 @@ final class ReleaseNotesTests: XCTestCase {
         let noSnooze = AlarmScheduleShape.decide(speakTime: true, snoozeEnabled: false, countdownLead: nil)
         XCTAssertFalse(noSnooze.hasCountdown)
         XCTAssertFalse(noSnooze.includesPaused, "A paused screen without a countdown is the configuration AlarmKit rejects.")
+        XCTAssertEqual(
+            AlarmKitRejection.problems(hasCountdown: false, includesPaused: true, secondary: .none),
+            ["paused screen without a countdown"]
+        )
+        XCTAssertEqual(
+            AlarmKitRejection.problems(hasCountdown: false, includesPaused: false, secondary: .snooze),
+            ["snooze button without a countdown"]
+        )
+        let matrix: [(Bool, TimeInterval?, Bool)] = [
+            (false, nil, false),
+            (true, nil, false),
+            (false, 60, false),
+            (true, 60, true),
+            (false, nil, true)
+        ]
+        for (snooze, lead, song) in matrix {
+            let plan = AlarmFirePlan.decide(
+                catalogName: "classic.wav",
+                spokenFilename: "spoken-alarm.caf",
+                snoozeEnabled: snooze,
+                countdownLead: lead,
+                hasSong: song
+            )
+            XCTAssertEqual(plan.soundName, "classic.wav")
+            XCTAssertTrue(
+                AlarmKitRejection.problems(
+                    hasCountdown: plan.hasCountdown,
+                    includesPaused: plan.includesPaused,
+                    secondary: plan.secondary
+                ).isEmpty,
+                "snooze \(snooze) lead \(String(describing: lead)) song \(song)"
+            )
+            if snooze || (lead ?? 0) > 0 {
+                XCTAssertTrue(plan.hasCountdown)
+                XCTAssertTrue(plan.includesPaused)
+            } else {
+                XCTAssertFalse(plan.includesPaused)
+                XCTAssertNotEqual(plan.secondary, .snooze)
+            }
+        }
         XCTAssertEqual(SpokenTimePlan.languageCode(preferredLocalizations: ["pl"]), "pl")
         XCTAssertEqual(
             SpokenTimePlan.currentPhrase(

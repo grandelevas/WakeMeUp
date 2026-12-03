@@ -2,6 +2,30 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-07",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Alarms ring again, on the usual tone."
+          ],
+          "features": [],
+          "fixes": [
+            "A generated sound file was given to the alarm, and the alarm did not fire."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Alarmy znowu dzwonią, zwykłym dźwiękiem."
+          ],
+          "features": [],
+          "fixes": [
+            "Alarm dostawał wygenerowany plik dźwiękowy i w ogóle nie dzwonił."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-06",
       "changes": {
         "en": {
