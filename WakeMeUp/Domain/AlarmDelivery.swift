@@ -39,6 +39,30 @@ enum AlarmKitSoundGuard {
     }
 }
 
+/// Build 71 scheduled every normal alarm with a paused screen and no countdown, because
+/// speaking the time turned snooze off. `schedule` had already cancelled the alarm.
+/// AlarmKit rejects that configuration, so nothing is left to ring.
+enum AlarmScheduleShape: Equatable {
+    struct Decision: Equatable {
+        var hasCountdown: Bool
+        /// A paused screen is only valid together with a countdown.
+        var includesPaused: Bool
+        /// Asking the time must not skip the next schedule.
+        var schedulesEvenIfSpeechPaused: Bool
+    }
+
+    static func decide(speakTime: Bool, snoozeEnabled: Bool, countdownLead: TimeInterval?) -> Decision {
+        _ = speakTime
+        let lead = (countdownLead ?? 0) > 0
+        let hasCountdown = lead || snoozeEnabled
+        return Decision(
+            hasCountdown: hasCountdown,
+            includesPaused: hasCountdown,
+            schedulesEvenIfSpeechPaused: true
+        )
+    }
+}
+
 enum AlarmSoundResolver {
     /// AlarmKit `.named` only sees the app bundle root and Library/Sounds.
     /// Prefer `classic.wav`. If that file is not there, use the system alarm sound

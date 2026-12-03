@@ -1450,6 +1450,13 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertTrue(AskTimeSpeech.activatesSessionBeforeSpeaking)
         XCTAssertTrue(AskTimeSpeech.leavesTonePaused)
         XCTAssertEqual(AskTimeSpeech.sessionCategory, .playback)
+        let speaking = AlarmScheduleShape.decide(speakTime: true, snoozeEnabled: true, countdownLead: nil)
+        XCTAssertTrue(speaking.hasCountdown, "Speaking the time must not strip the countdown build 69 scheduled.")
+        XCTAssertTrue(speaking.includesPaused)
+        XCTAssertTrue(speaking.schedulesEvenIfSpeechPaused)
+        let noSnooze = AlarmScheduleShape.decide(speakTime: true, snoozeEnabled: false, countdownLead: nil)
+        XCTAssertFalse(noSnooze.hasCountdown)
+        XCTAssertFalse(noSnooze.includesPaused, "A paused screen without a countdown is the configuration AlarmKit rejects.")
         XCTAssertEqual(AskTimeSpeech.sessionMode, .spokenAudio)
         XCTAssertEqual(
             AskTimeSpeech.steps(enabled: true, secondsSinceLastSpeech: 10),

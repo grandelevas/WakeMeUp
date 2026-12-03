@@ -63,7 +63,6 @@ final class AlarmKitEngine {
             alarmLog.error("AlarmKit schedule skipped; authorization is \(String(describing: permission), privacy: .public)")
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
-        cancel(id: alarm.id)
         let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
         let filename = AlarmKitSoundGuard.filename(
             override: soundOverride,
@@ -289,18 +288,23 @@ final class AlarmKitEngine {
                 systemImageName: "play.fill"
             )
         )
+        let shape = AlarmScheduleShape.decide(
+            speakTime: speakTime,
+            snoozeEnabled: alarm.snoozeEnabled,
+            countdownLead: alarm.countdownLead
+        )
         let presentation: AlarmPresentation
         let countdown: SystemAlarm.CountdownDuration?
         if let lead = alarm.countdownLead, lead > 0 {
             let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: paused)
+            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: shape.includesPaused ? paused : nil)
             countdown = SystemAlarm.CountdownDuration(preAlert: lead, postAlert: nil)
-        } else if alarm.snoozeEnabled && !speakTime {
+        } else if shape.hasCountdown, alarm.snoozeEnabled {
             let countdownUI = AlarmPresentation.Countdown(title: localizedTitle, pauseButton: nil)
-            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: paused)
+            presentation = AlarmPresentation(alert: alert, countdown: countdownUI, paused: shape.includesPaused ? paused : nil)
             countdown = SystemAlarm.CountdownDuration(preAlert: nil, postAlert: TimeInterval(alarm.snoozeMinutes * 60))
         } else {
-            presentation = AlarmPresentation(alert: alert, paused: paused)
+            presentation = AlarmPresentation(alert: alert)
             countdown = nil
         }
         let attributes = AlarmAttributes<WakeMeUpAlarmMetadata>(
@@ -589,7 +593,7 @@ final class AlarmCoordinator {
         }
         var failure: String?
         for id in scheduleIDs {
-            if AskTimePause.contains(id) { continue }
+            AskTimePause.clear(id)
             guard let alarm = byID[id] else { continue }
             let attempt = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
             let delivery = AlarmDeliveryPolicy.decide(

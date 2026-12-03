@@ -12,7 +12,8 @@
             "What time is it? pauses the alarm and says the time. Turn off ends it."
           ],
           "fixes": [
-            "Extra alarms left by earlier versions are removed when the app opens."
+            "Extra alarms left by earlier versions are removed when the app opens.",
+            "An alarm is scheduled even after the time was spoken. The paused screen is only used together with a countdown."
           ]
         },
         "pl": {
@@ -23,7 +24,8 @@
             "Która godzina? wstrzymuje alarm i podaje godzinę. Wyłącz kończy alarm."
           ],
           "fixes": [
-            "Dodatkowe alarmy z poprzednich wersji znikają po otwarciu aplikacji."
+            "Dodatkowe alarmy z poprzednich wersji znikają po otwarciu aplikacji.",
+            "Alarm jest ustawiany także po odczytaniu godziny. Ekran pauzy jest tylko razem z odliczaniem."
           ]
         }
       }
