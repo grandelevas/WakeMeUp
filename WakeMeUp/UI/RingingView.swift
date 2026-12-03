@@ -67,17 +67,7 @@ struct RingingView: View {
                         .foregroundStyle(.white.opacity(0.7))
                 }
                 HStack(spacing: 16) {
-                    if model.speakTime {
-                        Button {
-                            Task { await model.askForTime() }
-                        } label: {
-                            Text("ringing.askTime")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .accessibilityIdentifier("ask-time")
-                    } else if alarm.snoozeEnabled {
+                    if alarm.snoozeEnabled {
                         Button {
                             Task { await model.snoozeRinging() }
                         } label: {
@@ -88,28 +78,15 @@ struct RingingView: View {
                         .tint(.white)
                         .controlSize(.large)
                     }
-                    if model.speakTime {
-                        Button {
-                            Task { await model.stopRinging() }
-                        } label: {
-                            Text("ringing.turnOff")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.white)
-                        .controlSize(.large)
-                        .accessibilityIdentifier("stop-alarm")
-                    } else {
-                        Button {
-                            Task { await model.stopRinging() }
-                        } label: {
-                            Text("song.stop")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .accessibilityIdentifier("stop-alarm")
+                    Button {
+                        Task { await model.stopRinging() }
+                    } label: {
+                        Text("song.stop")
+                            .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("stop-alarm")
                 }
             }
             .padding(24)

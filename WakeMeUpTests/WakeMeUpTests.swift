@@ -1387,6 +1387,66 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(samples[7], 0)
     }
 
+    func testSpokenFileInLibrarySoundsIsTheScheduledSound() throws {
+        let directory = try SoundFiles.librarySoundsDirectory()
+        XCTAssertEqual(directory.lastPathComponent, "Sounds")
+        XCTAssertEqual(directory.deletingLastPathComponent().lastPathComponent, "Library")
+        let token = UUID().uuidString
+        let toneURL = directory.appendingPathComponent("tone-\(token).caf")
+        let spokenURL = directory.appendingPathComponent("spoken-\(token).caf")
+        defer {
+            try? FileManager.default.removeItem(at: toneURL)
+            try? FileManager.default.removeItem(at: spokenURL)
+        }
+        let toneFrames = 22_050
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 22_050, channels: 1, interleaved: true)!
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 22_050,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let toneBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(toneFrames))!
+        toneBuffer.frameLength = AVAudioFrameCount(toneFrames)
+        if let channel = toneBuffer.int16ChannelData {
+            for index in 0..<toneFrames {
+                channel[0][index] = index.isMultiple(of: 2) ? 1_000 : -1_000
+            }
+        }
+        let toneFile = try AVAudioFile(forWriting: toneURL, settings: settings, commonFormat: .pcmFormatInt16, interleaved: true)
+        try toneFile.write(from: toneBuffer)
+        let speech = Array(repeating: Int16(8_000), count: 4_000)
+        XCTAssertTrue(SpokenTimeAudio.writeMix(toneURL: toneURL, speechSamples: speech, destination: spokenURL))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: spokenURL.path))
+        XCTAssertEqual(spokenURL.pathExtension, "caf")
+        let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: toneFrames)
+        XCTAssertGreaterThan(speechPeak, 1_000)
+        let bytes = (try spokenURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let choice = SpokenTimeSchedule.choose(
+            catalogName: "classic.wav",
+            spokenFilename: spokenURL.lastPathComponent,
+            existsInLibrarySounds: true,
+            duration: SpokenTimeAudio.duration(spokenURL),
+            byteCount: bytes,
+            speechPeak: speechPeak
+        )
+        XCTAssertTrue(choice.usesSpokenFile)
+        XCTAssertEqual(choice.soundName, spokenURL.lastPathComponent)
+        let missing = SpokenTimeSchedule.choose(
+            catalogName: "classic.wav",
+            spokenFilename: spokenURL.lastPathComponent,
+            existsInLibrarySounds: false,
+            duration: 14,
+            byteCount: bytes,
+            speechPeak: speechPeak
+        )
+        XCTAssertFalse(missing.usesSpokenFile)
+        XCTAssertEqual(missing.soundName, "classic.wav")
+    }
+
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
         XCTAssertEqual(RepeatFollowUp.ringSeconds, 60)
         XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
@@ -1475,11 +1535,9 @@ final class ReleaseNotesTests: XCTestCase {
         )
         XCTAssertNil(stopped)
         XCTAssertFalse(SpeakTimeOnStopIntent.openAppWhenRun)
-        XCTAssertTrue(AskTimeIntent.openAppWhenRun)
-        XCTAssertTrue(AskTimeSpeech.bringsAppForward)
-        XCTAssertTrue(AskTimeSpeech.activatesSessionBeforeSpeaking)
-        XCTAssertTrue(AskTimeSpeech.leavesTonePaused)
-        XCTAssertEqual(AskTimeSpeech.sessionCategory, .playback)
+        XCTAssertFalse(SpeechBufferGate.shouldFinish(frameCount: 0, heardAudio: false))
+        XCTAssertTrue(SpeechBufferGate.shouldFinish(frameCount: 0, heardAudio: true))
+        XCTAssertFalse(SpeechBufferGate.shouldFinish(frameCount: 400, heardAudio: false))
         let speaking = AlarmScheduleShape.decide(speakTime: true, snoozeEnabled: true, countdownLead: nil)
         XCTAssertTrue(speaking.hasCountdown, "Speaking the time must not strip the countdown build 69 scheduled.")
         XCTAssertTrue(speaking.includesPaused)
@@ -1487,24 +1545,11 @@ final class ReleaseNotesTests: XCTestCase {
         let noSnooze = AlarmScheduleShape.decide(speakTime: true, snoozeEnabled: false, countdownLead: nil)
         XCTAssertFalse(noSnooze.hasCountdown)
         XCTAssertFalse(noSnooze.includesPaused, "A paused screen without a countdown is the configuration AlarmKit rejects.")
-        XCTAssertEqual(AskTimeSpeech.sessionMode, .spokenAudio)
-        XCTAssertEqual(
-            AskTimeSpeech.steps(enabled: true, secondsSinceLastSpeech: 10),
-            [.pauseTone, .speak, .stayPaused]
-        )
-        XCTAssertEqual(
-            AskTimeSpeech.steps(enabled: true, secondsSinceLastSpeech: 1),
-            [.pauseTone, .stayPaused]
-        )
-        XCTAssertEqual(
-            AskTimeSpeech.steps(enabled: false, secondsSinceLastSpeech: 10),
-            [.pauseTone, .stayPaused]
-        )
-        XCTAssertEqual(AskTimeSpeech.languageCode(preferredLocalizations: ["pl"]), "pl")
+        XCTAssertEqual(SpokenTimePlan.languageCode(preferredLocalizations: ["pl"]), "pl")
         XCTAssertEqual(
             SpokenTimePlan.currentPhrase(
                 at: Date(timeIntervalSince1970: 1_764_500_000),
-                languageCode: AskTimeSpeech.languageCode(preferredLocalizations: ["pl-PL"]),
+                languageCode: SpokenTimePlan.languageCode(preferredLocalizations: ["pl-PL"]),
                 calendar: {
                     var calendar = Calendar(identifier: .gregorian)
                     calendar.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -1537,9 +1582,6 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(PersonalCloudRecord.field, "grantJSON")
         XCTAssertEqual(PersonalCloudRecord.name, "personal-library")
         XCTAssertFalse(PersonalCloudRecord.name.hasPrefix("grant-"))
-        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .snooze))
-        XCTAssertFalse(DismissSpeech.shouldSpeak(enabled: true, action: .stop))
-        XCTAssertTrue(DismissSpeech.shouldSpeak(enabled: true, action: .askTime))
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("bounded-test-\(UUID().uuidString).caf")
         let tone: [Int16] = [1000, -1000, 500, -500]
         try CAFLinearPCM.write(tone: tone, toneFrames: 8, silenceFrames: 4, sampleRate: 16_000, to: url)

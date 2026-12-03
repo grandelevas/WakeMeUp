@@ -237,28 +237,3 @@ enum RingBoundLibrary {
         return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
     }
 }
-
-/// The time button pauses the alarm. That is not a stop and it is not a snooze.
-enum AskTimePause {
-    private static let key = "wakito.askTime.paused"
-
-    static func mark(_ parent: UUID, defaults: UserDefaults = .standard) {
-        var ids = Set(defaults.stringArray(forKey: key) ?? [])
-        ids.insert(parent.uuidString)
-        defaults.set(Array(ids), forKey: key)
-    }
-
-    static func contains(_ parent: UUID, defaults: UserDefaults = .standard) -> Bool {
-        Set(defaults.stringArray(forKey: key) ?? []).contains(parent.uuidString)
-    }
-
-    static func clear(_ parent: UUID, defaults: UserDefaults = .standard) {
-        var ids = Set(defaults.stringArray(forKey: key) ?? [])
-        ids.remove(parent.uuidString)
-        defaults.set(Array(ids), forKey: key)
-    }
-
-    static func identifiers(defaults: UserDefaults = .standard) -> Set<UUID> {
-        Set((defaults.stringArray(forKey: key) ?? []).compactMap(UUID.init(uuidString:)))
-    }
-}
