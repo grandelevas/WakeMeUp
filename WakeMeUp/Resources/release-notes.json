@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-07",
+      "changes": {
+        "en": {
+          "highlights": [
+            "The time is spoken once each time the ringtone plays, in the same kind of sound file that already worked."
+          ],
+          "features": [
+            "The usual tone is scheduled first. The spoken file replaces it only after that schedule has succeeded."
+          ],
+          "fixes": [
+            "The spoken file is 16-bit mono at 22,050 Hz again, named the same way as the version that spoke the time."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Godzina jest czytana raz na każde odtworzenie dźwięku, w takim pliku, jaki już wcześniej działał."
+          ],
+          "features": [
+            "Najpierw ustawiany jest zwykły dźwięk. Plik z godziną zastępuje go dopiero, gdy to się uda."
+          ],
+          "fixes": [
+            "Plik z godziną jest znowu 16-bitowym mono 22 050 Hz i ma taką nazwę jak wersja, która czytała godzinę."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-06",
       "changes": {
         "en": {

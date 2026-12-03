@@ -300,7 +300,7 @@
 "sharing.signIn" = "Zaloguj się do iCloud, aby udostępniać alarmy.";
 
 "settings.speakTime" = "Odczytuj godzinę";
-"settings.speakTime.help" = "Gdy alarm dzwoni, głos podaje godzinę raz na każde odtworzenie dźwięku.";
+"settings.speakTime.help" = "Gdy alarm dzwoni, głos podaje godzinę raz na każde odtworzenie dźwięku. Najpierw ustawiany jest zwykły dźwięk.";
 "ringing.askTime" = "Która godzina?";
 "ringing.turnOff" = "Wyłącz";
 "ringing.resume" = "Wznów";
