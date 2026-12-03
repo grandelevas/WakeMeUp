@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-09",
+      "changes": {
+        "en": {
+          "highlights": [
+            "A new alarm has no date unless you turn one on. It rings the next time that hour comes."
+          ],
+          "features": [
+            "Diagnostics now records whether the spoken sound was scheduled, how long the file is, and how many speech samples were rendered."
+          ],
+          "fixes": [
+            "Updating an alarm cancels it first. AlarmKit rejects a second schedule of the same alarm, which left the tone without the spoken time."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Nowy alarm nie ma daty, dopóki jej nie włączysz. Zadzwoni przy najbliższym takim czasie."
+          ],
+          "features": [
+            "Diagnostyka zapisuje, czy ustawiono dźwięk z godziną, jak długi jest plik i ile próbek mowy powstało."
+          ],
+          "fixes": [
+            "Zmiana alarmu najpierw go usuwa. AlarmKit odrzuca drugie ustawienie tego samego alarmu, więc grał sam dźwięk bez godziny."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-08",
       "changes": {
         "en": {

@@ -45,13 +45,32 @@ enum AlarmFireMoment {
 
 enum AlarmSystemSchedule {
     /// The exact instant to hand to AlarmKit. A repeating alarm has no single date.
-    static func fixedDate(for alarm: Alarm) -> Date? {
+    static func fixedDate(for alarm: Alarm, now: Date = .now) -> Date? {
         switch alarm.schedule {
         case let .oneShot(fireAt):
             return fireAt
         case let .wallClock(_, _, days):
-            return days.isEmpty ? alarm.firesOnceAt : nil
+            guard days.isEmpty, let once = alarm.firesOnceAt, once > now else { return nil }
+            return once
         }
+    }
+}
+
+/// A past chosen day is treated as no date, so the alarm uses the next clock time instead of staying silent.
+enum OptionalAlarmDate {
+    static func withoutPastDate(_ alarm: Alarm, now: Date) -> Alarm {
+        guard let once = alarm.firesOnceAt, once <= now else { return alarm }
+        guard case .wallClock = alarm.schedule else { return alarm }
+        var copy = alarm
+        copy.firesOnceAt = nil
+        return copy
+    }
+}
+
+/// AlarmKit error 0 is `schedule(id:)` for an id that is already registered. Cancel that id, then schedule.
+enum AlarmReschedule {
+    static func mustCancelBeforeSchedule(alreadyRegistered: Bool) -> Bool {
+        alreadyRegistered
     }
 }
 

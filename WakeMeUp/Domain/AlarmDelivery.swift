@@ -16,7 +16,8 @@ enum AlarmKitSoundGuard {
     /// A named file longer than this, or bigger than a short bundled tone, is not given to AlarmKit.
     /// Build 70 wrote a 15-minute, 29 MB file. AlarmKit accepted the name and the alarm never rang.
     static let maximumSeconds: TimeInterval = 30
-    static let maximumBytes = 2_000_000
+    /// A 30-second 44,100 Hz 16-bit mono file is about 2.65 MB and does ring. The 29 MB file did not.
+    static let maximumBytes = 4_000_000
 
     /// The sound to schedule. A failed or unsafe generated file never replaces the catalog tone.
     static func filename(override: String?, fallback: String, byteCount: Int?, duration: TimeInterval?) -> String {
