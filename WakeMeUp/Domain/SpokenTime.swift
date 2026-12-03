@@ -6,8 +6,6 @@ enum SpokenTimePlan {
     /// The original ring plus eleven later ones: one hour, then the chain stops.
     static let repeatCount = 12
     static let filePrefix = "spoken-"
-    /// AlarmKit loops a named sound. Keep the composed file short of the 30 second limit.
-    static let maximumSeconds = 12
 
     struct Slot: Equatable {
         var offsetMinutes: Int
@@ -131,6 +129,58 @@ enum SpokenTimePlan {
     static func staleNames(existing: [String], keeping: Set<String>) -> [String] {
         existing.filter { name in
             name.hasPrefix(filePrefix) && name.hasSuffix(".caf") && !keeping.contains(name)
+        }
+    }
+}
+
+/// #73/#75 spoke the time every few seconds because the file was two seconds of tone plus speech, and AlarmKit looped that short file.
+/// The mix is the whole ringtone, then the phrase once. A ringtone that would push the file past 30 seconds is shortened, with a short fade, so the phrase still fits.
+enum SpokenTimeMix {
+    static let maximumSeconds: TimeInterval = AlarmSoundCheck.maximumSeconds
+    /// Fade only a ringtone that had to be shortened.
+    static let fadeSeconds: TimeInterval = 0.5
+
+    struct Plan: Equatable {
+        var toneFrames: Int
+        var fadeFrames: Int
+        var trimmed: Bool
+    }
+
+    static func accepts(toneSeconds: TimeInterval, speechSeconds: TimeInterval) -> Bool {
+        toneSeconds >= 0.2
+            && speechSeconds >= 0.2
+            && toneSeconds + speechSeconds <= maximumSeconds
+    }
+
+    /// Use every frame of the ringtone. A two-second slice is what made the phrase repeat so often.
+    static func toneFrameCount(available: Int) -> Int {
+        max(0, available)
+    }
+
+    /// Frames of ringtone to keep so the ringtone plus the phrase is at most 30 seconds.
+    /// A ringtone that already fits is unchanged. A longer one is shortened.
+    static func plan(toneFrames: Int, speechFrames: Int, sampleRate: Double) -> Plan? {
+        guard toneFrames > 0, speechFrames > 0, sampleRate > 0 else { return nil }
+        let limit = Int((maximumSeconds * sampleRate).rounded(.down))
+        guard speechFrames < limit else { return nil }
+        let kept = min(toneFrames, limit - speechFrames)
+        guard kept > 0 else { return nil }
+        let trimmed = kept < toneFrames
+        let fadeBudget = Int((fadeSeconds * sampleRate).rounded())
+        let fade = trimmed ? min(kept, max(fadeBudget, 2)) : 0
+        return Plan(toneFrames: kept, fadeFrames: fade, trimmed: trimmed)
+    }
+
+    /// Linear fade to silence over the last `fadeFrames` samples.
+    static func fadeOut(samples: UnsafeMutablePointer<Int16>, count: Int, fadeFrames: Int) {
+        let fade = min(max(fadeFrames, 0), count)
+        guard fade > 1 else { return }
+        let start = count - fade
+        let denom = Float(fade - 1)
+        for index in 0..<fade {
+            let gain = Float(fade - 1 - index) / denom
+            let scaled = Int((Float(samples[start + index]) * gain).rounded())
+            samples[start + index] = Int16(clamping: scaled)
         }
     }
 }

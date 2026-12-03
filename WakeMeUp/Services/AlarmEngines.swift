@@ -56,7 +56,8 @@ final class AlarmKitEngine {
     func schedule(
         _ alarm: Alarm,
         customSounds: [CustomSound],
-        soundOverride: String? = nil
+        soundOverride: String? = nil,
+        overrideDuration: TimeInterval? = nil
     ) async -> AlarmKitAttempt {
         let permission = await requestAccess()
         guard permission == .authorized else {
@@ -68,7 +69,7 @@ final class AlarmKitEngine {
             override: soundOverride,
             fallback: fallback,
             byteCount: Self.libraryByteCount(soundOverride),
-            duration: nil
+            duration: overrideDuration
         )
         let choice = AlarmSoundResolver.choose(
             preferredFilename: filename,
@@ -542,7 +543,6 @@ final class AlarmCoordinator {
     }
 
     func sync(alarms: [Alarm], customSounds: [CustomSound], speakTime: Bool) async -> String? {
-        _ = speakTime
         let includeRepeats = false
         var keep = AlarmKitRoster.keep(
             alarms: alarms,
@@ -565,7 +565,9 @@ final class AlarmCoordinator {
         }
         lastCustomSounds = customSounds
         let failure = await schedulePrimaries(alarms, customSounds: customSounds)
-        if let directory = try? SoundFiles.librarySoundsDirectory() {
+        if speakTime && !LaunchConfiguration.seedDemo {
+            await upgradeSpokenTime(alarms, customSounds: customSounds)
+        } else if let directory = try? SoundFiles.librarySoundsDirectory() {
             SpokenTimeAudio.removeStale(in: directory, keeping: [])
         }
         SpokenTimeFamily.save([:])
@@ -620,6 +622,48 @@ final class AlarmCoordinator {
         }
         lastSynced = alarms
         return failure
+    }
+
+    /// The plain tone is already scheduled. A spoken file replaces it only when it is the whole ringtone plus one phrase, and still short enough for AlarmKit.
+    private func upgradeSpokenTime(_ alarms: [Alarm], customSounds: [CustomSound]) async {
+        guard let directory = try? SoundFiles.librarySoundsDirectory() else { return }
+        let code = AskTimeSpeech.languageCode(preferredLocalizations: Bundle.main.preferredLocalizations)
+        var keep = Set<String>()
+        for alarm in alarms where alarm.isEnabled {
+            let hour: Int
+            let minute: Int
+            switch alarm.schedule {
+            case let .wallClock(wallHour, wallMinute, _):
+                hour = wallHour
+                minute = wallMinute
+            case let .oneShot(fireAt):
+                hour = Calendar.current.component(.hour, from: fireAt)
+                minute = Calendar.current.component(.minute, from: fireAt)
+            }
+            let name = SpokenTimePlan.filename(parent: alarm.id, hour: hour, minute: minute)
+            let destination = directory.appendingPathComponent(name)
+            let wrote = await SpokenTimeAudio.render(
+                phrase: SpokenTimePlan.phrase(hour: hour, minute: minute, languageCode: code),
+                languageCode: code,
+                toneURL: SoundFiles.previewURL(for: alarm.soundID, customSounds: customSounds),
+                destination: destination
+            )
+            guard wrote,
+                  SpokenTimeAudio.isPlayable(destination),
+                  let duration = SpokenTimeAudio.duration(destination),
+                  SpokenTimeUpgrade.soundName(candidate: name, usable: true) != nil else { continue }
+            keep.insert(name)
+            let attempt = await alarmKit.schedule(
+                alarm,
+                customSounds: customSounds,
+                soundOverride: name,
+                overrideDuration: duration
+            )
+            if attempt.permission != .authorized || attempt.namedSoundError != nil {
+                _ = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+            }
+        }
+        SpokenTimeAudio.removeStale(in: directory, keeping: keep)
     }
 
     func stop(id: UUID) async {

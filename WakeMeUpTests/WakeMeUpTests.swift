@@ -1335,6 +1335,10 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(SpokenTimePlan.phrase(hour: 18, minute: 5, languageCode: "en"), "It's 6:05 PM")
         XCTAssertEqual(SpokenTimePlan.voiceLanguage(languageCode: "pl"), "pl-PL")
         XCTAssertEqual(SpokenTimePlan.voiceLanguage(languageCode: "en"), "en-US")
+        XCTAssertEqual(SpokenTimeMix.toneFrameCount(available: 22_050 * 12), 22_050 * 12)
+        XCTAssertNotEqual(SpokenTimeMix.toneFrameCount(available: 22_050 * 12), 22_050 * 2)
+        XCTAssertTrue(SpokenTimeMix.accepts(toneSeconds: 12, speechSeconds: 2))
+        XCTAssertFalse(SpokenTimeMix.accepts(toneSeconds: 28, speechSeconds: 3))
         let again = SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 5)
         XCTAssertEqual(SpokenTimePlan.alarmID(parent: parent, offsetMinutes: 5), again)
         XCTAssertNotEqual(again, parent)
@@ -1355,6 +1359,32 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertTrue(SpeakTimeSetting.isEnabled(in: defaults))
         SpeakTimeSetting.setEnabled(false, in: defaults)
         XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
+    }
+
+    func testLongRingtoneIsTrimmedSoTheSpokenTimeFits() {
+        let rate = 22_050.0
+        let bundled = SpokenTimeMix.plan(toneFrames: 12 * 22_050, speechFrames: 2 * 22_050, sampleRate: rate)
+        XCTAssertEqual(bundled?.trimmed, false)
+        XCTAssertEqual(bundled?.toneFrames, 12 * 22_050)
+        XCTAssertEqual(bundled?.fadeFrames, 0)
+
+        let speech = 3 * 22_050
+        let long = SpokenTimeMix.plan(toneFrames: 40 * 22_050, speechFrames: speech, sampleRate: rate)
+        XCTAssertEqual(long?.trimmed, true)
+        XCTAssertEqual(long?.toneFrames, 27 * 22_050)
+        XCTAssertEqual((long?.toneFrames ?? 0) + speech, Int(SpokenTimeMix.maximumSeconds * rate))
+        XCTAssertEqual(long?.fadeFrames, Int((SpokenTimeMix.fadeSeconds * rate).rounded()))
+
+        var samples = [Int16](repeating: 1_000, count: 8)
+        samples.withUnsafeMutableBufferPointer { buffer in
+            SpokenTimeMix.fadeOut(samples: buffer.baseAddress!, count: buffer.count, fadeFrames: 4)
+        }
+        XCTAssertEqual(samples[0], 1_000)
+        XCTAssertEqual(samples[3], 1_000)
+        XCTAssertEqual(samples[4], 1_000)
+        XCTAssertGreaterThan(samples[4], samples[5])
+        XCTAssertGreaterThan(samples[5], samples[6])
+        XCTAssertEqual(samples[7], 0)
     }
 
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {

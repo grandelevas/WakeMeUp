@@ -300,7 +300,7 @@
 "sharing.signIn" = "Zaloguj się do iCloud, aby udostępniać alarmy.";
 
 "settings.speakTime" = "Odczytuj godzinę";
-"settings.speakTime.help" = "Która godzina? wstrzymuje dźwięk i podaje godzinę. Wyłącz kończy alarm. Po odczytaniu dźwięk zostaje wyciszony, aż go wyłączysz albo wznowisz.";
+"settings.speakTime.help" = "Gdy alarm dzwoni, głos podaje godzinę raz na każde odtworzenie dźwięku. Która godzina? też ją podaje i wstrzymuje dźwięk.";
 "ringing.askTime" = "Która godzina?";
 "ringing.turnOff" = "Wyłącz";
 "ringing.resume" = "Wznów";
