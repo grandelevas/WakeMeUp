@@ -195,15 +195,13 @@ enum SpokenTimeMix {
     }
 }
 
-/// The CAF #73 and #75 wrote, which AlarmKit played: 16-bit mono linear PCM at 22,050 Hz.
+/// Matches an imported custom tone: 16-bit mono linear PCM at 44,100 Hz.
+/// Bundled CAF tones are 44,100 Hz too. The spoken file used to be the only 22,050 Hz CAF.
 enum SpokenFileFormat {
-    static let sampleRate: Double = 22_050
+    static let sampleRate: Double = 44_100
     static let channels = 1
     static let bitDepth = 16
     static let maximumSeconds = AlarmSoundCheck.maximumSeconds
-    /// Every generated file that has actually rung was at most this long. Bundled tones are 12 seconds.
-    /// A longer file was accepted by AlarmKit and then the alarm never alerted.
-    static let alertingSeconds: TimeInterval = 12
 }
 
 /// The catalog tone is stored under the alarm id first. The spoken file replaces that same id.

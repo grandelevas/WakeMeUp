@@ -6,7 +6,7 @@
       "changes": {
         "en": {
           "highlights": [
-            "The spoken sound stays within 12 seconds, the length that has actually rung, with the time once at the end of the loop."
+            "The spoken sound is a 44,100 Hz file, the same kind as an imported tone, with the time once after the ringtone."
           ],
           "features": [
             "Settings includes Diagnostics, with a Copy button, showing each AlarmKit alarm, its sound file, and the schedule log."
@@ -17,7 +17,7 @@
         },
         "pl": {
           "highlights": [
-            "Plik z godziną ma najwyżej 12 sekund, czyli długość, która naprawdę dzwoniła, a godzina jest na końcu pętli."
+            "Plik z godziną jest nagrany w 44 100 Hz, tak jak własny dźwięk, a godzina jest po dźwięku alarmu."
           ],
           "features": [
             "W Ustawieniach jest Diagnostyka z przyciskiem Kopiuj: alarmy AlarmKit, plik dźwięku i dziennik ustawiania."

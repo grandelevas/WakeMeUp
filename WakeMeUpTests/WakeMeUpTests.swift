@@ -1367,14 +1367,6 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertEqual(bundled?.trimmed, false)
         XCTAssertEqual(bundled?.toneFrames, 12 * 22_050)
         XCTAssertEqual(bundled?.fadeFrames, 0)
-        let alerting = SpokenTimeMix.plan(
-            toneFrames: 12 * 22_050,
-            speechFrames: 2 * 22_050,
-            sampleRate: rate,
-            maximumSeconds: SpokenFileFormat.alertingSeconds
-        )
-        XCTAssertEqual(alerting?.trimmed, true)
-        XCTAssertEqual((alerting?.toneFrames ?? 0) + 2 * 22_050, Int(SpokenFileFormat.alertingSeconds * rate))
 
         let speech = 3 * 22_050
         let long = SpokenTimeMix.plan(toneFrames: 40 * 22_050, speechFrames: speech, sampleRate: rate)
@@ -1393,7 +1385,7 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThan(samples[4], samples[5])
         XCTAssertGreaterThan(samples[5], samples[6])
         XCTAssertEqual(samples[7], 0)
-        XCTAssertEqual(SpokenFileFormat.sampleRate, 22_050)
+        XCTAssertEqual(SpokenFileFormat.sampleRate, 44_100)
         XCTAssertEqual(SpokenFileFormat.channels, 1)
         XCTAssertEqual(SpokenFileFormat.bitDepth, 16)
         XCTAssertLessThanOrEqual(12 + 4, SpokenFileFormat.maximumSeconds)
@@ -1436,20 +1428,20 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertTrue(SpokenTimeAudio.writeMix(toneURL: toneURL, speechSamples: speech, destination: spokenURL))
         XCTAssertTrue(FileManager.default.fileExists(atPath: spokenURL.path))
         XCTAssertEqual(spokenURL.pathExtension, "caf")
-        let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: toneFrames)
-        XCTAssertGreaterThan(speechPeak, 1_000)
         let written = try AVAudioFile(forReading: spokenURL)
+        let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: max(0, Int(written.length) - speech.count))
+        XCTAssertGreaterThan(speechPeak, 1_000)
         let formatID = (written.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.intValue
             ?? (written.fileFormat.settings[AVFormatIDKey] as? Int)
         let bits = (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? NSNumber)?.intValue
             ?? (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int)
         XCTAssertEqual(formatID, Int(kAudioFormatLinearPCM))
-        XCTAssertEqual(written.fileFormat.sampleRate, 22_050)
+        XCTAssertEqual(written.fileFormat.sampleRate, 44_100)
         XCTAssertEqual(Int(written.processingFormat.channelCount), 1)
         XCTAssertEqual(bits, 16)
         let duration = try XCTUnwrap(SpokenTimeAudio.duration(spokenURL))
         XCTAssertLessThanOrEqual(duration, 30)
-        XCTAssertLessThanOrEqual(duration, SpokenFileFormat.alertingSeconds + 0.05)
+        XCTAssertGreaterThan(duration, 1)
         XCTAssertTrue(spokenURL.path.contains("/Library/Sounds/"))
         let bytes = (try spokenURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let choice = SpokenTimeSchedule.choose(
