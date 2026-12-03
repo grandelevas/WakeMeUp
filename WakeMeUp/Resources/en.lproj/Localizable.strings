@@ -102,6 +102,8 @@
 "alarm.off" = "Off";
 "alarm.groupOff" = "This group is off, so the alarm stays off until you turn the group on.";
 "alarm.date" = "Date";
+"alarm.date.toggle" = "On a chosen date";
+"alarm.date.help" = "Off, the alarm rings the next time this hour comes, or on the repeat days. On, it rings only on the chosen day.";
 
 "repeat.never" = "Never";
 "repeat.everyDay" = "Every day";

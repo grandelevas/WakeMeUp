@@ -67,6 +67,10 @@ final class AlarmKitEngine {
             alarmLog.error("AlarmKit schedule skipped; authorization is \(String(describing: permission), privacy: .public)")
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
+        if AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: scheduledIDs()?.contains(alarm.id) == true) {
+            cancel(id: alarm.id)
+            AlarmScheduleLog.append("cancelled \(alarm.id.uuidString) before scheduling \(soundOverride ?? "catalog"). AlarmKit error 0 is a second schedule of an id that is already registered.")
+        }
         let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
         let filename = AlarmKitSoundGuard.filename(
             override: soundOverride,
@@ -613,7 +617,7 @@ final class AlarmCoordinator {
             let name = SpokenTimePlan.filename(parent: alarm.id, hour: hour, minute: minute)
             let destination = directory.appendingPathComponent(name)
             let catalog = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
-            let wrote = await SpokenTimeAudio.render(
+            let report = await SpokenTimeAudio.render(
                 phrase: SpokenTimePlan.phrase(hour: hour, minute: minute, languageCode: code),
                 languageCode: code,
                 toneURL: SoundFiles.previewURL(for: alarm.soundID, customSounds: customSounds),
@@ -621,7 +625,8 @@ final class AlarmCoordinator {
             )
             let duration = SpokenTimeAudio.duration(destination)
             let bytes = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize)
-            let speechPeak = wrote ? SpokenTimeAudio.peak(in: destination, afterFrame: 0) : 0
+            let speechPeak = report.ready ? SpokenTimeAudio.peak(in: destination, afterFrame: 0) : 0
+            AlarmScheduleLog.append("render \(alarm.id.uuidString) samples \(report.speechSamples) file \(report.fileSeconds ?? -1)s tone \(report.toneSeconds ?? -1)s ready \(report.ready)")
             let choice = SpokenTimeSchedule.choose(
                 catalogName: catalog,
                 spokenFilename: name,
@@ -631,10 +636,12 @@ final class AlarmCoordinator {
                 speechPeak: speechPeak
             )
             guard choice.usesSpokenFile, let duration else {
+                AlarmScheduleLog.append("replace not attempted for \(alarm.id.uuidString): \(choice.reason). scheduled sound stays \(catalog)")
                 alarmLog.error("spoken file not used for \(alarm.id.uuidString, privacy: .public): \(choice.reason, privacy: .public)")
                 continue
             }
             keep.insert(name)
+            AlarmScheduleLog.append("replace attempted for \(alarm.id.uuidString) sound \(name) file \(duration)s tone \(report.toneSeconds ?? -1)s samples \(report.speechSamples)")
             let attempt = await alarmKit.schedule(
                 alarm,
                 customSounds: customSounds,
@@ -645,7 +652,7 @@ final class AlarmCoordinator {
             let spokenHeld = attempt.scheduledSound == name && attempt.namedSoundError == nil && attempt.permission == .authorized
             let stillThere = alarmKit.scheduledIDs()?.contains(alarm.id) ?? false
             if spokenHeld && stillThere {
-                AlarmScheduleLog.append("replaced \(alarm.id.uuidString) with \(name) \(duration)s; one alarm remains")
+                AlarmScheduleLog.append("replace succeeded for \(alarm.id.uuidString) scheduled sound \(name) \(duration)s")
             } else {
                 let reason = attempt.namedSoundError ?? (stillThere ? "sound was \(attempt.scheduledSound ?? "missing")" : "alarm id missing after replace")
                 AlarmScheduleLog.append("replace \(name) rejected for \(alarm.id.uuidString): \(reason); restoring \(catalog)")

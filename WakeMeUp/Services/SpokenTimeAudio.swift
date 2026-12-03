@@ -8,33 +8,45 @@ enum SpokenTimeAudio {
     static let renderTimeoutSeconds: TimeInterval = 4
     static let supportedFormatIDs: Set<Int> = [0x6C70636D, 0x696D6134, 0x756C6177]
 
-    /// Whole ringtone, then the spoken time once. A ringtone that would pass 30 seconds is shortened, with a short fade, before the phrase. False keeps the plain tone.
+    struct RenderReport: Equatable {
+        var ready: Bool
+        var speechSamples: Int
+        var fileSeconds: TimeInterval?
+        var toneSeconds: TimeInterval?
+    }
+
+    /// Whole ringtone, then the spoken time once. A ringtone that would pass 30 seconds is shortened, with a short fade, before the phrase.
     static func render(
         phrase: String,
         languageCode: String,
         toneURL: URL?,
         destination: URL
-    ) async -> Bool {
+    ) async -> RenderReport {
+        let toneSeconds = toneURL.flatMap { duration($0) }
         if reusable(destination: destination, toneURL: toneURL) {
             speechLog.info("reusing \(destination.lastPathComponent, privacy: .public) in Library/Sounds")
-            return true
+            return RenderReport(ready: true, speechSamples: -1, fileSeconds: duration(destination), toneSeconds: toneSeconds)
         }
         if FileManager.default.fileExists(atPath: destination.path) {
             try? FileManager.default.removeItem(at: destination)
         }
         guard let speech = await speechBuffer(phrase: phrase, languageCode: languageCode) else {
             speechLog.error("speech synthesis returned no audio for \(phrase, privacy: .public)")
-            return false
+            return RenderReport(ready: false, speechSamples: 0, fileSeconds: nil, toneSeconds: toneSeconds)
         }
         let format = outputFormat
         guard let spoken = convert(speech, to: format), let samples = int16Samples(spoken), !samples.isEmpty else {
             speechLog.error("speech buffer was empty for \(phrase, privacy: .public)")
-            return false
+            return RenderReport(ready: false, speechSamples: 0, fileSeconds: nil, toneSeconds: toneSeconds)
         }
         let wrote = writeMix(toneURL: toneURL, speechSamples: samples, destination: destination)
-        let peak = peak(in: destination, afterFrame: 0)
-        speechLog.info("wrote \(destination.lastPathComponent, privacy: .public) ok \(wrote ? "yes" : "no", privacy: .public) samples \(samples.count, privacy: .public) peak \(peak, privacy: .public)")
-        return wrote
+        speechLog.info("wrote \(destination.lastPathComponent, privacy: .public) ok \(wrote ? "yes" : "no", privacy: .public) samples \(samples.count, privacy: .public)")
+        return RenderReport(
+            ready: wrote,
+            speechSamples: samples.count,
+            fileSeconds: wrote ? duration(destination) : nil,
+            toneSeconds: toneSeconds
+        )
     }
 
     /// Ringtone plus speech samples, written as 16-bit mono CAF. Used by the alarm save path and by tests.
@@ -140,12 +152,23 @@ enum SpokenTimeAudio {
     }
 
     private static func speechBuffer(phrase: String, languageCode: String) async -> AVAudioPCMBuffer? {
+        let voice = SpokenTimePlan.voiceLanguage(languageCode: languageCode)
+        if let spoken = await capture(phrase: phrase, voiceIdentifier: voice) {
+            return spoken
+        }
+        speechLog.error("no audio from \(voice, privacy: .public); trying the default voice")
+        return await capture(phrase: phrase, voiceIdentifier: nil)
+    }
+
+    private static func capture(phrase: String, voiceIdentifier: String?) async -> AVAudioPCMBuffer? {
         let box = SpeechBox()
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
             Task { @MainActor in
                 let utterance = AVSpeechUtterance(string: phrase)
-                utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
+                if let voiceIdentifier {
+                    utterance.voice = AVSpeechSynthesisVoice(language: voiceIdentifier)
+                }
                 utterance.rate = AVSpeechUtteranceDefaultSpeechRate
                 box.synthesizer.write(utterance) { buffer in
                     let frames = (buffer as? AVAudioPCMBuffer).map { Int($0.frameLength) } ?? 0

@@ -1992,6 +1992,18 @@ final class AppModel {
         } else {
             authorization = coordinator.accessState()
         }
+        let migrated = snapshot.library.alarms.map { OptionalAlarmDate.withoutPastDate($0, now: .now) }
+        let sentMigrated = snapshot.sentAlarms.map { item -> SentAlarm in
+            var copy = item
+            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: .now)
+            return copy
+        }
+        if migrated != snapshot.library.alarms || sentMigrated != snapshot.sentAlarms {
+            update {
+                $0.library.alarms = migrated
+                $0.sentAlarms = sentMigrated
+            }
+        }
         let listed = CollaborationPause.alarmsForSync(
             snapshot.library.alarms,
             profileID: snapshot.profile.id,

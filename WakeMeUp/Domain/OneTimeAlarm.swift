@@ -47,12 +47,8 @@ enum OneTimeAlarmExpiry {
     }
 
     static func stamped(_ alarm: Alarm, now: Date, calendar: Calendar) -> Alarm {
-        guard !isRepeating(alarm.schedule) else { return alarm }
-        if case .oneShot = alarm.schedule { return alarm }
-        guard alarm.firesOnceAt == nil else { return alarm }
-        var copy = alarm
-        copy.firesOnceAt = alarm.schedule.nextFireDate(from: now, calendar: calendar)
-        return copy
+        _ = (now, calendar)
+        return OptionalAlarmDate.withoutPastDate(alarm, now: now)
     }
 
     /// Switch a finished one-time alarm off. An alarm that is still alerting or snoozed stays on.
@@ -83,7 +79,12 @@ enum OneTimeAlarmExpiry {
             copy.isEnabled = false
             return copy
         }
-        return (keptAlarms, sent)
+        let sentMigrated = sent.map { item -> SentAlarm in
+            var copy = item
+            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: now)
+            return copy
+        }
+        return (keptAlarms, sentMigrated)
     }
 
     /// Turning a finished one-time alarm back on aims it at the next time that clock time occurs.
@@ -101,8 +102,8 @@ enum OneTimeAlarmExpiry {
                 copy.schedule = .oneShot(fireAt: next)
             }
         case .wallClock:
-            if copy.firesOnceAt == nil || copy.firesOnceAt! <= now {
-                copy.firesOnceAt = copy.schedule.nextFireDate(from: now, calendar: calendar)
+            if let once = copy.firesOnceAt, once <= now {
+                copy.firesOnceAt = nil
             }
         }
         return copy

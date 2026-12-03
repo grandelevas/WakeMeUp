@@ -38,10 +38,15 @@ struct AlarmEditorView: View {
                 }
 
                 if draft.repeatDays.isEmpty {
-                    Section("alarm.date") {
-                        DatePicker("alarm.date", selection: $draft.scheduledDay, displayedComponents: .date)
-                            .datePickerStyle(.graphical)
-                            .labelsHidden()
+                    Section {
+                        Toggle("alarm.date.toggle", isOn: $draft.dateEnabled)
+                        if draft.dateEnabled {
+                            DatePicker("alarm.date", selection: $draft.scheduledDay, displayedComponents: .date)
+                                .datePickerStyle(.graphical)
+                                .labelsHidden()
+                        }
+                    } footer: {
+                        Text("alarm.date.help")
                     }
                 }
 

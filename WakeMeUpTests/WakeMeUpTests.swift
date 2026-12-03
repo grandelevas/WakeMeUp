@@ -2976,7 +2976,8 @@ final class ListHygieneTests: XCTestCase {
         )
         XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["Past", "Soon", "Daily", "Once"]))
         XCTAssertEqual(result.alarms.first { $0.label == "Past" }?.isEnabled, false)
-        XCTAssertEqual(result.alarms.first { $0.label == "Once" }?.isEnabled, false)
+        XCTAssertEqual(result.alarms.first { $0.label == "Once" }?.isEnabled, true)
+        XCTAssertNil(result.alarms.first { $0.label == "Once" }?.firesOnceAt)
         XCTAssertEqual(result.alarms.first { $0.label == "Soon" }?.isEnabled, true)
         XCTAssertEqual(result.alarms.first { $0.label == "Daily" }?.isEnabled, true)
         XCTAssertEqual(result.sent.map(\.alarm.label), ["Past"])
@@ -3002,7 +3003,7 @@ final class ListHygieneTests: XCTestCase {
         XCTAssertEqual(stopped.alarms.first?.isEnabled, false)
         let again = OneTimeAlarmExpiry.armed(once, now: now, calendar: calendar)
         XCTAssertEqual(again.isEnabled, true)
-        XCTAssertGreaterThan(again.firesOnceAt ?? .distantPast, now)
+        XCTAssertNil(again.firesOnceAt)
         let later = OneTimeAlarmExpiry.armed(past, now: now, calendar: calendar)
         guard case let .oneShot(fireAt) = later.schedule else {
             return XCTFail("A passed one-time alarm is aimed at the next clock time")
@@ -3088,10 +3089,14 @@ final class ListHygieneTests: XCTestCase {
             calendar: calendar,
             rungIDs: []
         )
-        XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["Later", "Weekly", "Mine"]))
+        XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["From Akhi", "Later", "Weekly", "Mine"]))
+        XCTAssertNil(result.alarms.first { $0.label == "From Akhi" }?.firesOnceAt)
+        XCTAssertEqual(result.alarms.first { $0.label == "From Akhi" }?.isEnabled, true)
         XCTAssertEqual(result.alarms.first { $0.label == "Mine" }?.isEnabled, false)
         XCTAssertEqual(result.sent.count, 1)
         XCTAssertEqual(result.sent.first?.alarm.isEnabled, true)
+        XCTAssertNil(result.sent.first?.alarm.firesOnceAt)
+        XCTAssertFalse(SentAlarmResend.isDue(result.sent[0], now: now))
         XCTAssertTrue(SentAlarmResend.isDue(sent, now: now))
         let future = SentAlarm(
             alarm: stillWaiting,
@@ -3115,6 +3120,7 @@ final class ListHygieneTests: XCTestCase {
         draft.hour = 6
         draft.minute = 30
         draft.scheduledDay = day
+        draft.dateEnabled = true
         draft.repeatDays = []
         draft.label = "Friday"
         let alarm = draft.makeAlarm(calendar: calendar)
@@ -3134,6 +3140,32 @@ final class ListHygieneTests: XCTestCase {
             AlarmFireMoment.combining(day: reopened.scheduledDay, hour: reopened.hour, minute: reopened.minute, calendar: calendar),
             expected
         )
+        XCTAssertTrue(reopened.dateEnabled)
+        var undated = AlarmDraft.makeNew(now: day, calendar: calendar, snoozeMinutes: 9, soundID: "bell")
+        undated.hour = 6
+        undated.minute = 30
+        XCTAssertFalse(undated.dateEnabled)
+        let open = undated.makeAlarm(calendar: calendar)
+        XCTAssertNil(open?.firesOnceAt)
+        XCTAssertNil(AlarmSystemSchedule.fixedDate(for: open!, now: day))
+        let stale = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 6, minute: 30, repeatDays: []),
+            label: "Stale",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            firesOnceAt: day.addingTimeInterval(-86_400),
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        let cleared = OptionalAlarmDate.withoutPastDate(stale, now: day)
+        XCTAssertNil(cleared.firesOnceAt)
+        XCTAssertTrue(AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: true))
+        XCTAssertFalse(AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: false))
     }
 
     func testFriendSectionsRememberWhenTheyAreCollapsed() {
@@ -3343,7 +3375,7 @@ final class EditingUXTests: XCTestCase {
         XCTAssertEqual(updated.label, "Keep")
         XCTAssertEqual(updated.schedule.hour, 22)
         XCTAssertEqual(updated.schedule.minute, 15)
-        XCTAssertNotNil(updated.firesOnceAt)
+        XCTAssertNil(updated.firesOnceAt)
     }
 
     func testOwnAlarmsAndSoundsCanBeRenamedAndDeleted() {

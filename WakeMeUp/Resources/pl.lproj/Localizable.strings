@@ -102,6 +102,8 @@
 "alarm.off" = "Wyłączony";
 "alarm.groupOff" = "Ta grupa jest wyłączona, więc alarm pozostanie wyłączony, aż ją włączysz.";
 "alarm.date" = "Data";
+"alarm.date.toggle" = "W wybrany dzień";
+"alarm.date.help" = "Wyłączone: alarm zadzwoni przy najbliższym takim czasie albo w dni powtarzania. Włączone: tylko w wybrany dzień.";
 
 "repeat.never" = "Nigdy";
 "repeat.everyDay" = "Codziennie";
