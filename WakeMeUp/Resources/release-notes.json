@@ -9,7 +9,8 @@
             "While an alarm rings, the voice says the time once each time the ringtone plays."
           ],
           "features": [
-            "The usual tone is scheduled first. The spoken time is added only after that sound file is ready."
+            "The usual tone is scheduled first. The spoken time is added only after that sound file is ready.",
+            "A longer custom tone is shortened, with a short fade, so the spoken time still fits."
           ],
           "fixes": [
             "The time is no longer spoken every few seconds."
@@ -20,7 +21,8 @@
             "Gdy alarm dzwoni, głos podaje godzinę raz na każde odtworzenie dźwięku."
           ],
           "features": [
-            "Najpierw ustawiany jest zwykły dźwięk. Odczytanie godziny dochodzi dopiero, gdy plik jest gotowy."
+            "Najpierw ustawiany jest zwykły dźwięk. Odczytanie godziny dochodzi dopiero, gdy plik jest gotowy.",
+            "Dłuższy własny dźwięk jest skracany, z krótkim wyciszeniem, żeby odczytanie godziny nadal się zmieściło."
           ],
           "fixes": [
             "Godzina nie jest już powtarzana co kilka sekund."

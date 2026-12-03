@@ -5,7 +5,7 @@ enum SpokenTimeAudio {
     static let renderTimeoutSeconds: TimeInterval = 4
     static let supportedFormatIDs: Set<Int> = [0x6C70636D, 0x696D6134, 0x756C6177]
 
-    /// Whole ringtone, then the spoken time once. False keeps the plain tone.
+    /// Whole ringtone, then the spoken time once. A ringtone that would pass 30 seconds is shortened, with a short fade, before the phrase. False keeps the plain tone.
     static func render(
         phrase: String,
         languageCode: String,
@@ -21,10 +21,7 @@ enum SpokenTimeAudio {
         guard let speech = await speechBuffer(phrase: phrase, languageCode: languageCode) else { return false }
         let format = outputFormat
         guard let spoken = convert(speech, to: format), spoken.frameLength > 0 else { return false }
-        guard let tone = fullTone(url: toneURL, format: format) else { return false }
-        let toneSeconds = Double(tone.frameLength) / format.sampleRate
-        let speechSeconds = Double(spoken.frameLength) / format.sampleRate
-        guard SpokenTimeMix.accepts(toneSeconds: toneSeconds, speechSeconds: speechSeconds) else { return false }
+        guard let tone = tone(url: toneURL, format: format, speechFrames: Int(spoken.frameLength)) else { return false }
         guard let mixed = concatenate(tone, spoken, format: format) else { return false }
         do {
             if FileManager.default.fileExists(atPath: destination.path) {
@@ -109,16 +106,32 @@ enum SpokenTimeAudio {
         }
     }
 
-    /// The entire ringtone. A short slice is what made the phrase repeat every few seconds.
-    private static func fullTone(url: URL?, format: AVAudioFormat) -> AVAudioPCMBuffer? {
+    /// The ringtone, shortened only when the phrase would otherwise push the file past 30 seconds.
+    private static func tone(url: URL?, format: AVAudioFormat, speechFrames: Int) -> AVAudioPCMBuffer? {
         guard let url, let file = try? AVAudioFile(forReading: url), file.length > 0 else { return nil }
-        let rate = file.processingFormat.sampleRate
-        let seconds = rate > 0 ? Double(file.length) / rate : 0
-        guard seconds <= SpokenTimeMix.maximumSeconds else { return nil }
-        let frames = AVAudioFrameCount(SpokenTimeMix.toneFrameCount(available: Int(file.length)))
+        let sourceRate = file.processingFormat.sampleRate
+        let outputRate = format.sampleRate
+        guard sourceRate > 0, outputRate > 0, speechFrames > 0 else { return nil }
+        let fullOutputFrames = Int((Double(file.length) / sourceRate * outputRate).rounded())
+        guard let plan = SpokenTimeMix.plan(toneFrames: fullOutputFrames, speechFrames: speechFrames, sampleRate: outputRate) else {
+            return nil
+        }
+        let sourceNeeded = Int((Double(plan.toneFrames) * sourceRate / outputRate).rounded(.up))
+        let frames = AVAudioFrameCount(min(Int(file.length), max(sourceNeeded, 1)))
         guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames) else { return nil }
-        try? file.read(into: buffer, frameCount: frames)
-        return convert(buffer, to: format)
+        do {
+            try file.read(into: buffer, frameCount: frames)
+        } catch {
+            return nil
+        }
+        guard buffer.frameLength > 0, let converted = convert(buffer, to: format) else { return nil }
+        if Int(converted.frameLength) > plan.toneFrames {
+            converted.frameLength = AVAudioFrameCount(plan.toneFrames)
+        }
+        if plan.trimmed, let channels = converted.int16ChannelData {
+            SpokenTimeMix.fadeOut(samples: channels[0], count: Int(converted.frameLength), fadeFrames: plan.fadeFrames)
+        }
+        return converted
     }
 
     private static func concatenate(_ first: AVAudioPCMBuffer, _ second: AVAudioPCMBuffer, format: AVAudioFormat) -> AVAudioPCMBuffer? {

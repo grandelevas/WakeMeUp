@@ -1361,6 +1361,32 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertFalse(SpeakTimeSetting.isEnabled(in: defaults))
     }
 
+    func testLongRingtoneIsTrimmedSoTheSpokenTimeFits() {
+        let rate = 22_050.0
+        let bundled = SpokenTimeMix.plan(toneFrames: 12 * 22_050, speechFrames: 2 * 22_050, sampleRate: rate)
+        XCTAssertEqual(bundled?.trimmed, false)
+        XCTAssertEqual(bundled?.toneFrames, 12 * 22_050)
+        XCTAssertEqual(bundled?.fadeFrames, 0)
+
+        let speech = 3 * 22_050
+        let long = SpokenTimeMix.plan(toneFrames: 40 * 22_050, speechFrames: speech, sampleRate: rate)
+        XCTAssertEqual(long?.trimmed, true)
+        XCTAssertEqual(long?.toneFrames, 27 * 22_050)
+        XCTAssertEqual((long?.toneFrames ?? 0) + speech, Int(SpokenTimeMix.maximumSeconds * rate))
+        XCTAssertEqual(long?.fadeFrames, Int((SpokenTimeMix.fadeSeconds * rate).rounded()))
+
+        var samples = [Int16](repeating: 1_000, count: 8)
+        samples.withUnsafeMutableBufferPointer { buffer in
+            SpokenTimeMix.fadeOut(samples: buffer.baseAddress!, count: buffer.count, fadeFrames: 4)
+        }
+        XCTAssertEqual(samples[0], 1_000)
+        XCTAssertEqual(samples[3], 1_000)
+        XCTAssertEqual(samples[4], 1_000)
+        XCTAssertGreaterThan(samples[4], samples[5])
+        XCTAssertGreaterThan(samples[5], samples[6])
+        XCTAssertEqual(samples[7], 0)
+    }
+
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {
         XCTAssertEqual(RepeatFollowUp.ringSeconds, 60)
         XCTAssertNil(SpokenTimeUpgrade.soundName(candidate: "spoken-a.caf", usable: false))
