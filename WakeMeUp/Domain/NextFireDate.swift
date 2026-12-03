@@ -118,10 +118,14 @@ enum SentAlarmRowText {
 
 enum SentAlarmResend {
     /// A one-time alarm whose moment has passed can be sent again. Repeating alarms stay as they are.
+    /// A past chosen day is not handed to AlarmKit, but it still means this delivery already happened.
     static func isDue(_ item: SentAlarm, now: Date) -> Bool {
         guard !OneTimeAlarmExpiry.isRepeating(item.alarm.schedule) else { return false }
         if item.wakeStatus != nil { return true }
-        guard let fire = AlarmSystemSchedule.fixedDate(for: item.alarm) else { return false }
+        if let once = item.alarm.firesOnceAt {
+            return once <= now
+        }
+        guard let fire = AlarmSystemSchedule.fixedDate(for: item.alarm, now: now) else { return false }
         return fire <= now
     }
 

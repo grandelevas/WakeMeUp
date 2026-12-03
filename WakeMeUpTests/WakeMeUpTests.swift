@@ -3095,6 +3095,8 @@ final class ListHygieneTests: XCTestCase {
         XCTAssertEqual(result.alarms.first { $0.label == "Mine" }?.isEnabled, false)
         XCTAssertEqual(result.sent.count, 1)
         XCTAssertEqual(result.sent.first?.alarm.isEnabled, true)
+        XCTAssertNil(result.sent.first?.alarm.firesOnceAt)
+        XCTAssertFalse(SentAlarmResend.isDue(result.sent[0], now: now))
         XCTAssertTrue(SentAlarmResend.isDue(sent, now: now))
         let future = SentAlarm(
             alarm: stillWaiting,
