@@ -195,9 +195,9 @@ enum SpokenTimeMix {
     }
 }
 
-/// The file that rang and spoke (build 68, `c01ed11`): 16-bit mono linear PCM at 22,050 Hz.
+/// Same file as an imported custom tone: 16-bit mono linear PCM at 44,100 Hz.
 enum SpokenFileFormat {
-    static let sampleRate: Double = 22_050
+    static let sampleRate: Double = 44_100
     static let channels = 1
     static let bitDepth = 16
     static let maximumSeconds = AlarmSoundCheck.maximumSeconds

@@ -6,7 +6,7 @@
       "changes": {
         "en": {
           "highlights": [
-            "The spoken sound is 22,050 Hz again, like the file that rang and spoke, with the time once after the full ringtone."
+            "The spoken sound is 44,100 Hz, the same kind of file as an imported tone, with the time once after the ringtone."
           ],
           "features": [
             "Settings includes Diagnostics, with a Copy button, showing each AlarmKit alarm, its sound file, and the schedule log."
@@ -17,7 +17,7 @@
         },
         "pl": {
           "highlights": [
-            "Plik z godziną jest znowu w 22 050 Hz, jak ten, który dzwonił i czytał godzinę, a godzina jest po całym dźwięku."
+            "Plik z godziną jest w 44 100 Hz, tak jak własny dźwięk, a godzina jest po dźwięku alarmu."
           ],
           "features": [
             "W Ustawieniach jest Diagnostyka z przyciskiem Kopiuj: alarmy AlarmKit, plik dźwięku i dziennik ustawiania."
