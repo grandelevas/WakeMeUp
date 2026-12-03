@@ -1,8 +1,11 @@
 import AVFoundation
 import Foundation
+import os
+
+private let speechLog = Logger(subsystem: "com.grandelevas.wakemeup", category: "SpokenTime")
 
 enum SpokenTimeAudio {
-    static let renderTimeoutSeconds: TimeInterval = 4
+    static let renderTimeoutSeconds: TimeInterval = 8
     static let supportedFormatIDs: Set<Int> = [0x6C70636D, 0x696D6134, 0x756C6177]
 
     /// Whole ringtone, then the spoken time once. A ringtone that would pass 30 seconds is shortened, with a short fade, before the phrase. False keeps the plain tone.
@@ -12,17 +15,39 @@ enum SpokenTimeAudio {
         toneURL: URL?,
         destination: URL
     ) async -> Bool {
-        if isPlayable(destination) {
+        if reusable(destination: destination, toneURL: toneURL) {
+            speechLog.info("reusing \(destination.lastPathComponent, privacy: .public) in Library/Sounds")
             return true
         }
         if FileManager.default.fileExists(atPath: destination.path) {
             try? FileManager.default.removeItem(at: destination)
         }
-        guard let speech = await speechBuffer(phrase: phrase, languageCode: languageCode) else { return false }
+        guard let speech = await speechBuffer(phrase: phrase, languageCode: languageCode) else {
+            speechLog.error("speech synthesis returned no audio for \(phrase, privacy: .public)")
+            return false
+        }
         let format = outputFormat
-        guard let spoken = convert(speech, to: format), spoken.frameLength > 0 else { return false }
-        guard let tone = tone(url: toneURL, format: format, speechFrames: Int(spoken.frameLength)) else { return false }
-        guard let mixed = concatenate(tone, spoken, format: format) else { return false }
+        guard let spoken = convert(speech, to: format), let samples = int16Samples(spoken), !samples.isEmpty else {
+            speechLog.error("speech buffer was empty for \(phrase, privacy: .public)")
+            return false
+        }
+        let wrote = writeMix(toneURL: toneURL, speechSamples: samples, destination: destination)
+        let peak = peak(in: destination, afterFrame: 0)
+        speechLog.info("wrote \(destination.lastPathComponent, privacy: .public) ok \(wrote ? "yes" : "no", privacy: .public) samples \(samples.count, privacy: .public) peak \(peak, privacy: .public)")
+        return wrote
+    }
+
+    /// Ringtone plus speech samples, written as 16-bit mono CAF. Used by the alarm save path and by tests.
+    static func writeMix(toneURL: URL?, speechSamples: [Int16], destination: URL) -> Bool {
+        let format = outputFormat
+        guard !speechSamples.isEmpty,
+              let speech = buffer(samples: speechSamples, format: format),
+              let toneBuffer = tone(url: toneURL, format: format, speechFrames: speechSamples.count) else {
+            speechLog.error("could not mix \(destination.lastPathComponent, privacy: .public)")
+            return false
+        }
+        let toneFrames = Int(toneBuffer.frameLength)
+        guard let mixed = concatenate(toneBuffer, speech, format: format) else { return false }
         do {
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
@@ -30,10 +55,38 @@ enum SpokenTimeAudio {
             let file = try AVAudioFile(forWriting: destination, settings: fileSettings, commonFormat: .pcmFormatInt16, interleaved: true)
             guard let ready = convert(mixed, to: file.processingFormat) else { return false }
             try file.write(from: ready)
-            return isPlayable(destination)
+            let speechPeak = peak(in: destination, afterFrame: toneFrames)
+            let playable = isPlayable(destination) && speechPeak > 0
+            if !playable {
+                speechLog.error("mixed file \(destination.lastPathComponent, privacy: .public) failed the speech check, peak \(speechPeak, privacy: .public)")
+            }
+            return playable
         } catch {
+            speechLog.error("writing \(destination.lastPathComponent, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
+    }
+
+    /// Loudest sample after the ringtone. Zero means the phrase was not written.
+    static func peak(in url: URL, afterFrame: Int) -> Int {
+        guard let file = try? AVAudioFile(forReading: url) else { return 0 }
+        let start = AVAudioFramePosition(afterFrame)
+        guard file.length > start else { return 0 }
+        let count = AVAudioFrameCount(file.length - start)
+        file.framePosition = start
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: count) else { return 0 }
+        try? file.read(into: buffer, frameCount: count)
+        return peak(of: buffer)
+    }
+
+    /// A file already in Library/Sounds is reused only when it is longer than the ringtone and its tail is speech.
+    private static func reusable(destination: URL, toneURL: URL?) -> Bool {
+        guard isPlayable(destination),
+              let mixed = duration(destination),
+              let toneURL,
+              let toneSeconds = duration(toneURL) else { return false }
+        let added = mixed - min(toneSeconds, AlarmSoundCheck.maximumSeconds - 0.3)
+        return added >= 0.25 && peak(in: destination, afterFrame: 0) > 0
     }
 
     static func isPlayable(_ url: URL) -> Bool {
@@ -88,14 +141,23 @@ enum SpokenTimeAudio {
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
             Task { @MainActor in
+                let session = AVAudioSession.sharedInstance()
+                do {
+                    try session.setCategory(.playback, mode: .spokenAudio, options: [])
+                    try session.setActive(true)
+                } catch {
+                    speechLog.error("audio session before speech failed: \(error.localizedDescription, privacy: .public)")
+                }
                 let utterance = AVSpeechUtterance(string: phrase)
                 utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
                 utterance.rate = AVSpeechUtteranceDefaultSpeechRate
                 box.synthesizer.write(utterance) { buffer in
-                    guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else {
+                    let frames = (buffer as? AVAudioPCMBuffer).map { Int($0.frameLength) } ?? 0
+                    if SpeechBufferGate.shouldFinish(frameCount: frames, heardAudio: box.heardAudio) {
                         box.finish()
                         return
                     }
+                    guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else { return }
                     box.append(pcm)
                 }
             }
@@ -132,6 +194,43 @@ enum SpokenTimeAudio {
             SpokenTimeMix.fadeOut(samples: channels[0], count: Int(converted.frameLength), fadeFrames: plan.fadeFrames)
         }
         return converted
+    }
+
+    private static func buffer(samples: [Int16], format: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let output = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let channel = output.int16ChannelData else { return nil }
+        for (index, sample) in samples.enumerated() {
+            channel[0][index] = sample
+        }
+        output.frameLength = AVAudioFrameCount(samples.count)
+        return output
+    }
+
+    private static func int16Samples(_ buffer: AVAudioPCMBuffer) -> [Int16]? {
+        guard let channel = buffer.int16ChannelData, buffer.frameLength > 0 else { return nil }
+        return Array(UnsafeBufferPointer(start: channel[0], count: Int(buffer.frameLength)))
+    }
+
+    private static func peak(of buffer: AVAudioPCMBuffer) -> Int {
+        let count = Int(buffer.frameLength)
+        guard count > 0 else { return 0 }
+        if let channel = buffer.int16ChannelData {
+            var peak = 0
+            for index in 0..<count {
+                let value = Int(channel[0][index])
+                let magnitude = value == Int(Int16.min) ? Int(Int16.max) : abs(value)
+                peak = max(peak, magnitude)
+            }
+            return peak
+        }
+        if let channel = buffer.floatChannelData {
+            var peak: Float = 0
+            for index in 0..<count {
+                peak = max(peak, abs(channel[0][index]))
+            }
+            return Int(min(Float(Int16.max), peak * Float(Int16.max)))
+        }
+        return 0
     }
 
     private static func concatenate(_ first: AVAudioPCMBuffer, _ second: AVAudioPCMBuffer, format: AVAudioFormat) -> AVAudioPCMBuffer? {
@@ -175,6 +274,13 @@ private final class SpeechBox: @unchecked Sendable {
     let synthesizer = AVSpeechSynthesizer()
     private let lock = NSLock()
     private var pieces: [AVAudioPCMBuffer] = []
+    private var receivedAudio = false
+
+    var heardAudio: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return receivedAudio
+    }
     private var continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>?
     private var finished = false
 
@@ -186,7 +292,10 @@ private final class SpeechBox: @unchecked Sendable {
 
     func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
-        if !finished { pieces.append(buffer) }
+        if !finished {
+            pieces.append(buffer)
+            receivedAudio = true
+        }
         lock.unlock()
     }
 

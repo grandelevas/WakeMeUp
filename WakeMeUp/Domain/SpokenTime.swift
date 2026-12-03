@@ -98,8 +98,10 @@ enum SpokenTimePlan {
         return identifier
     }
 
-    static func filename(parent: UUID, hour: Int, minute: Int) -> String {
-        String(format: "%@%@-%02d%02d.caf", filePrefix, parent.uuidString.lowercased(), hour, minute)
+    static func filename(parent: UUID, hour: Int, minute: Int, soundID: String = "") -> String {
+        let token = soundID.lowercased().filter { $0.isLetter || $0.isNumber }
+        let sound = token.isEmpty ? "" : "-\(token.prefix(24))"
+        return String(format: "%@%@-%02d%02d%@.caf", filePrefix, parent.uuidString.lowercased(), hour, minute, String(sound))
     }
 
     /// Polish uses 24-hour speech. English uses a 12-hour clock with AM or PM.
@@ -124,6 +126,10 @@ enum SpokenTimePlan {
 
     static func voiceLanguage(languageCode: String) -> String {
         languageCode.lowercased().hasPrefix("pl") ? "pl-PL" : "en-US"
+    }
+
+    static func languageCode(preferredLocalizations: [String]) -> String {
+        preferredLocalizations.first.map { String($0.prefix(2)).lowercased() } ?? "en"
     }
 
     static func staleNames(existing: [String], keeping: Set<String>) -> [String] {
@@ -182,6 +188,52 @@ enum SpokenTimeMix {
             let scaled = Int((Float(samples[start + index]) * gain).rounded())
             samples[start + index] = Int16(clamping: scaled)
         }
+    }
+}
+
+/// `AVSpeechSynthesizer.write` calls back with an empty buffer before any audio and again when it is done.
+/// Treating the first empty buffer as the end drops the phrase, and the alarm keeps the plain ringtone.
+enum SpeechBufferGate {
+    static func shouldFinish(frameCount: Int, heardAudio: Bool) -> Bool {
+        frameCount <= 0 && heardAudio
+    }
+}
+
+/// The sound AlarmKit should use. The spoken file counts only when it is already in Library/Sounds and contains speech.
+enum SpokenTimeSchedule {
+    struct Choice: Equatable {
+        var soundName: String
+        var usesSpokenFile: Bool
+        var reason: String
+    }
+
+    static func choose(
+        catalogName: String,
+        spokenFilename: String?,
+        existsInLibrarySounds: Bool,
+        duration: TimeInterval?,
+        byteCount: Int?,
+        speechPeak: Int
+    ) -> Choice {
+        guard let spokenFilename, !spokenFilename.isEmpty else {
+            return Choice(soundName: catalogName, usesSpokenFile: false, reason: "no spoken file")
+        }
+        guard existsInLibrarySounds else {
+            return Choice(soundName: catalogName, usesSpokenFile: false, reason: "missing from Library/Sounds")
+        }
+        guard speechPeak > 0 else {
+            return Choice(soundName: catalogName, usesSpokenFile: false, reason: "spoken file has no speech audio")
+        }
+        let guarded = AlarmKitSoundGuard.filename(
+            override: spokenFilename,
+            fallback: catalogName,
+            byteCount: byteCount,
+            duration: duration
+        )
+        if guarded == spokenFilename {
+            return Choice(soundName: spokenFilename, usesSpokenFile: true, reason: "scheduled from Library/Sounds")
+        }
+        return Choice(soundName: catalogName, usesSpokenFile: false, reason: "sound guard kept the plain tone")
     }
 }
 

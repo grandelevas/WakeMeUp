@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-06",
+      "changes": {
+        "en": {
+          "highlights": [
+            "The time is spoken during the ringtone. There is no separate time button."
+          ],
+          "features": [
+            "The spoken sound is prepared when you save the alarm, and that file is what rings."
+          ],
+          "fixes": [
+            "The alarm was ringing only the plain tone because the spoken file was prepared after it had already been scheduled."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Godzina jest czytana w trakcie dźwięku alarmu. Nie ma osobnego przycisku godziny."
+          ],
+          "features": [
+            "Plik z godziną powstaje przy zapisywaniu alarmu i to on dzwoni."
+          ],
+          "fixes": [
+            "Alarm grał sam dźwięk, bo plik z godziną powstawał dopiero po jego ustawieniu."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-05",
       "changes": {
         "en": {
