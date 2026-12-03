@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-08",
+      "changes": {
+        "en": {
+          "highlights": [
+            "The spoken sound is 44,100 Hz, the same kind of file as an imported tone, with the time once after the ringtone."
+          ],
+          "features": [
+            "Settings includes Diagnostics, with a Copy button, showing each AlarmKit alarm, its sound file, and the schedule log."
+          ],
+          "fixes": [
+            "Replacing the tone with a longer spoken file no longer leaves the alarm missing if that replacement is rejected."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Plik z godziną jest w 44 100 Hz, tak jak własny dźwięk, a godzina jest po dźwięku alarmu."
+          ],
+          "features": [
+            "W Ustawieniach jest Diagnostyka z przyciskiem Kopiuj: alarmy AlarmKit, plik dźwięku i dziennik ustawiania."
+          ],
+          "fixes": [
+            "Odrzucona podmiana dźwięku nie zostawia alarmu bez żadnego ustawienia."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-07",
       "changes": {
         "en": {

@@ -25,6 +25,9 @@ struct SettingsView: View {
                 NavigationLink("settings.history") {
                     ReleaseNotesView()
                 }
+                NavigationLink("diagnostics.title") {
+                    DiagnosticsView()
+                }
                 NavigationLink("onboarding.how.title") {
                     HowItWorksView()
                 }

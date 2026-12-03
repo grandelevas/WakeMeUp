@@ -471,6 +471,19 @@ final class AppModel {
         Task { await reschedule(requestAccess: false) }
     }
 
+    func diagnosticsReport() -> String {
+        let sounds = snapshot.customSounds
+        return AlarmDiagnosticsText.make(
+            alarms: snapshot.library.alarms,
+            kit: coordinator.scheduledAlarmInfo(),
+            soundName: { alarm in
+                AlarmScheduleMemory.sound(for: alarm.id)
+                    ?? SoundFiles.alarmKitName(for: alarm.soundID, customSounds: sounds)
+            },
+            log: AlarmScheduleLog.lines()
+        )
+    }
+
     func setDefaultAlarmSoundID(_ id: String) {
         let resolved = DefaultAlarmSound.resolved(id, availableCustomIDs: Set(snapshot.customSounds.map(\.id)))
         defaultAlarmSoundID = resolved

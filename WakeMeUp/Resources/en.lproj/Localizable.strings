@@ -331,6 +331,10 @@
 "settings.appearance.icon.unavailable" = "The icon can be changed on an iPhone. The Simulator keeps the default icon.";
 "settings.tagline" = "Wakito";
 "settings.history" = "Update history";
+"diagnostics.title" = "Diagnostics";
+"diagnostics.copy" = "Copy";
+"diagnostics.copied" = "Copied.";
+"diagnostics.empty" = "No alarms.";
 "settings.whatsNew" = "What's New";
 "notes.highlights" = "Highlights";
 "notes.features" = "New features";

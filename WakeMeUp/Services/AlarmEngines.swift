@@ -59,7 +59,8 @@ final class AlarmKitEngine {
         _ alarm: Alarm,
         customSounds: [CustomSound],
         soundOverride: String? = nil,
-        overrideDuration: TimeInterval? = nil
+        overrideDuration: TimeInterval? = nil,
+        replaceAttempt: Bool = false
     ) async -> AlarmKitAttempt {
         let permission = await requestAccess()
         guard permission == .authorized else {
@@ -82,15 +83,25 @@ final class AlarmKitEngine {
             do {
                 try await submit(alarm, sound: .named(name))
                 alarmLog.info("Scheduled AlarmKit alarm \(alarm.id.uuidString, privacy: .public) with \(name, privacy: .public)")
+                AlarmScheduleMemory.remember(alarm.id, sound: name)
+                AlarmScheduleLog.append("scheduled \(alarm.id.uuidString) sound \(name)")
                 return AlarmKitAttempt(permission: .authorized, namedSoundError: nil, defaultSoundError: nil, scheduledSound: name)
             } catch {
                 let namedError = error.localizedDescription
                 alarmLog.error("AlarmKit sound \(name, privacy: .public) failed: \(namedError, privacy: .public)")
+                AlarmScheduleLog.append("replace-or-schedule \(alarm.id.uuidString) named \(name) failed: \(namedError)")
+                if replaceAttempt {
+                    return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil, scheduledSound: nil)
+                }
                 return await scheduleSystemSound(alarm, namedError: namedError)
             }
         case .systemDefault:
             let namedError = "No alarm file named \(filename) in the app bundle or Library/Sounds."
             alarmLog.error("\(namedError, privacy: .public)")
+            AlarmScheduleLog.append("\(alarm.id.uuidString) \(namedError)")
+            if replaceAttempt {
+                return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil, scheduledSound: nil)
+            }
             return await scheduleSystemSound(alarm, namedError: namedError)
         }
     }
@@ -102,7 +113,9 @@ final class AlarmKitEngine {
         do {
             try await submit(alarm, sound: .default)
             alarmLog.info("Scheduled AlarmKit alarm \(alarm.id.uuidString, privacy: .public) with the system sound")
-            return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil)
+            AlarmScheduleMemory.remember(alarm.id, sound: "default")
+            AlarmScheduleLog.append("scheduled \(alarm.id.uuidString) system sound after \(namedError)")
+            return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil, scheduledSound: "default")
         } catch {
             let message = error.localizedDescription
             alarmLog.error("AlarmKit system sound failed: \(message, privacy: .public)")
@@ -157,6 +170,21 @@ final class AlarmKitEngine {
     func scheduledIDs() -> Set<UUID>? {
         guard let alarms = try? manager.alarms else { return nil }
         return Set(alarms.map(\.id))
+    }
+
+    func scheduledDescriptions() -> [ScheduledAlarmInfo] {
+        guard let alarms = try? manager.alarms else { return [] }
+        return alarms.map { ScheduledAlarmInfo(id: $0.id, state: Self.stateName($0.state)) }
+    }
+
+    private static func stateName(_ state: SystemAlarm.State) -> String {
+        switch state {
+        case .scheduled: return "scheduled"
+        case .countdown: return "countdown"
+        case .paused: return "paused"
+        case .alerting: return "alerting"
+        @unknown default: return "unknown"
+        }
     }
 
     func stop(id: UUID) {
@@ -611,13 +639,22 @@ final class AlarmCoordinator {
                 alarm,
                 customSounds: customSounds,
                 soundOverride: name,
-                overrideDuration: duration
+                overrideDuration: duration,
+                replaceAttempt: true
             )
-            if attempt.scheduledSound != name || attempt.namedSoundError != nil || attempt.permission != .authorized {
-                alarmLog.error("spoken upgrade rejected for \(alarm.id.uuidString, privacy: .public); restoring \(catalog, privacy: .public)")
-                _ = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+            let spokenHeld = attempt.scheduledSound == name && attempt.namedSoundError == nil && attempt.permission == .authorized
+            let stillThere = alarmKit.scheduledIDs()?.contains(alarm.id) ?? false
+            if spokenHeld && stillThere {
+                AlarmScheduleLog.append("replaced \(alarm.id.uuidString) with \(name) \(duration)s; one alarm remains")
             } else {
-                alarmLog.info("scheduled \(alarm.id.uuidString, privacy: .public) with \(name, privacy: .public) \(duration, privacy: .public)s")
+                let reason = attempt.namedSoundError ?? (stillThere ? "sound was \(attempt.scheduledSound ?? "missing")" : "alarm id missing after replace")
+                AlarmScheduleLog.append("replace \(name) rejected for \(alarm.id.uuidString): \(reason); restoring \(catalog)")
+                let restored = await alarmKit.schedule(alarm, customSounds: customSounds, soundOverride: nil)
+                if restored.scheduledSound == nil || alarmKit.scheduledIDs()?.contains(alarm.id) == false {
+                    AlarmScheduleLog.append("catalog restore failed for \(alarm.id.uuidString)")
+                } else {
+                    AlarmScheduleLog.append("catalog \(catalog) restored for \(alarm.id.uuidString); one alarm remains")
+                }
             }
         }
         SpokenTimeAudio.removeStale(in: directory, keeping: keep)
@@ -660,6 +697,10 @@ final class AlarmCoordinator {
                 alarmKitIDs.insert(id)
                 notificationIDs.remove(id)
                 alarmLog.info("catalog schedule succeeded for \(id.uuidString, privacy: .public) sound \(attempt.scheduledSound ?? "system", privacy: .public)")
+                AlarmScheduleLog.append("catalog \(attempt.scheduledSound ?? "system") held for \(id.uuidString)")
+                if alarmKit.scheduledIDs()?.contains(id) == false {
+                    AlarmScheduleLog.append("catalog call returned but \(id.uuidString) is not in AlarmKit")
+                }
             case .notificationFallback:
                 alarmKitIDs.remove(id)
                 notificationIDs.insert(id)
@@ -691,6 +732,10 @@ final class AlarmCoordinator {
     func alertingIDs() -> Set<UUID>? {
         guard let ids = alarmKit.alertingIDs() else { return nil }
         return Set(ids.map { SpokenTimeFamily.parent(of: $0) ?? $0 })
+    }
+
+    func scheduledAlarmInfo() -> [ScheduledAlarmInfo] {
+        alarmKit.scheduledDescriptions()
     }
 
     func countingDownIDs() -> Set<UUID>? {

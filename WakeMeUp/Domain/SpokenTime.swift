@@ -162,9 +162,14 @@ enum SpokenTimeMix {
         max(0, available)
     }
 
-    /// Frames of ringtone to keep so the ringtone plus the phrase is at most 30 seconds.
+    /// Frames of ringtone to keep so the ringtone plus the phrase fits in `maximumSeconds`.
     /// A ringtone that already fits is unchanged. A longer one is shortened.
-    static func plan(toneFrames: Int, speechFrames: Int, sampleRate: Double) -> Plan? {
+    static func plan(
+        toneFrames: Int,
+        speechFrames: Int,
+        sampleRate: Double,
+        maximumSeconds: TimeInterval = SpokenTimeMix.maximumSeconds
+    ) -> Plan? {
         guard toneFrames > 0, speechFrames > 0, sampleRate > 0 else { return nil }
         let limit = Int((maximumSeconds * sampleRate).rounded(.down))
         guard speechFrames < limit else { return nil }
@@ -190,12 +195,36 @@ enum SpokenTimeMix {
     }
 }
 
-/// The CAF #73 and #75 wrote, which AlarmKit played: 16-bit mono linear PCM at 22,050 Hz.
+/// Same file as an imported custom tone: 16-bit mono linear PCM at 44,100 Hz.
 enum SpokenFileFormat {
-    static let sampleRate: Double = 22_050
+    static let sampleRate: Double = 44_100
     static let channels = 1
     static let bitDepth = 16
     static let maximumSeconds = AlarmSoundCheck.maximumSeconds
+}
+
+/// The catalog tone is stored under the alarm id first. The spoken file replaces that same id.
+/// A rejected replace does not cancel the id, so the catalog alarm is still there.
+struct AlarmScheduleBook: Equatable {
+    var sounds: [UUID: String]
+    var cancelled: Set<UUID>
+
+    static func afterSave(
+        id: UUID,
+        catalog: String,
+        catalogAccepted: Bool,
+        spoken: String?,
+        spokenAccepted: Bool
+    ) -> AlarmScheduleBook {
+        var sounds: [UUID: String] = [:]
+        if catalogAccepted {
+            sounds[id] = catalog
+        }
+        if spokenAccepted, let spoken, !spoken.isEmpty {
+            sounds[id] = spoken
+        }
+        return AlarmScheduleBook(sounds: sounds, cancelled: [])
+    }
 }
 
 /// `AVSpeechSynthesizer.write` calls back with an empty buffer before any audio and again when it is done.

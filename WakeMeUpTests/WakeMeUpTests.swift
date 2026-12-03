@@ -1385,7 +1385,7 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThan(samples[4], samples[5])
         XCTAssertGreaterThan(samples[5], samples[6])
         XCTAssertEqual(samples[7], 0)
-        XCTAssertEqual(SpokenFileFormat.sampleRate, 22_050)
+        XCTAssertEqual(SpokenFileFormat.sampleRate, 44_100)
         XCTAssertEqual(SpokenFileFormat.channels, 1)
         XCTAssertEqual(SpokenFileFormat.bitDepth, 16)
         XCTAssertLessThanOrEqual(12 + 4, SpokenFileFormat.maximumSeconds)
@@ -1428,8 +1428,21 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertTrue(SpokenTimeAudio.writeMix(toneURL: toneURL, speechSamples: speech, destination: spokenURL))
         XCTAssertTrue(FileManager.default.fileExists(atPath: spokenURL.path))
         XCTAssertEqual(spokenURL.pathExtension, "caf")
-        let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: toneFrames)
+        let written = try AVAudioFile(forReading: spokenURL)
+        let speechPeak = SpokenTimeAudio.peak(in: spokenURL, afterFrame: max(0, Int(written.length) - speech.count))
         XCTAssertGreaterThan(speechPeak, 1_000)
+        let formatID = (written.fileFormat.settings[AVFormatIDKey] as? NSNumber)?.intValue
+            ?? (written.fileFormat.settings[AVFormatIDKey] as? Int)
+        let bits = (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? NSNumber)?.intValue
+            ?? (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int)
+        XCTAssertEqual(formatID, Int(kAudioFormatLinearPCM))
+        XCTAssertEqual(written.fileFormat.sampleRate, 44_100)
+        XCTAssertEqual(Int(written.processingFormat.channelCount), 1)
+        XCTAssertEqual(bits, 16)
+        let duration = try XCTUnwrap(SpokenTimeAudio.duration(spokenURL))
+        XCTAssertLessThanOrEqual(duration, 30)
+        XCTAssertGreaterThan(duration, 1)
+        XCTAssertTrue(spokenURL.path.contains("/Library/Sounds/"))
         let bytes = (try spokenURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         let choice = SpokenTimeSchedule.choose(
             catalogName: "classic.wav",
@@ -1451,6 +1464,32 @@ final class ReleaseNotesTests: XCTestCase {
         )
         XCTAssertFalse(missing.usesSpokenFile)
         XCTAssertEqual(missing.soundName, "classic.wav")
+    }
+
+    func testCatalogThenReplaceLeavesExactlyOneAlarm() {
+        let id = UUID()
+        let rejected = AlarmScheduleBook.afterSave(
+            id: id,
+            catalog: "classic.wav",
+            catalogAccepted: true,
+            spoken: "spoken-a.caf",
+            spokenAccepted: false
+        )
+        XCTAssertEqual(rejected.sounds, [id: "classic.wav"])
+        XCTAssertTrue(rejected.cancelled.isEmpty)
+        XCTAssertEqual(rejected.sounds.count, 1)
+
+        let replaced = AlarmScheduleBook.afterSave(
+            id: id,
+            catalog: "classic.wav",
+            catalogAccepted: true,
+            spoken: "spoken-a.caf",
+            spokenAccepted: true
+        )
+        XCTAssertEqual(replaced.sounds, [id: "spoken-a.caf"])
+        XCTAssertTrue(replaced.cancelled.isEmpty)
+        XCTAssertEqual(replaced.sounds.count, 1)
+        XCTAssertFalse(replaced.cancelled.contains(id))
     }
 
     func testTheToneStaysUntilASpokenFileIsActuallyPlayable() {

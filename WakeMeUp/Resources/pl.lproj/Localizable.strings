@@ -331,6 +331,10 @@
 "settings.appearance.icon.unavailable" = "Ikonę można zmienić na iPhonie. Symulator zostawia ikonę domyślną.";
 "settings.tagline" = "Wakito";
 "settings.history" = "Historia aktualizacji";
+"diagnostics.title" = "Diagnostyka";
+"diagnostics.copy" = "Kopiuj";
+"diagnostics.copied" = "Skopiowano.";
+"diagnostics.empty" = "Brak alarmów.";
 "settings.whatsNew" = "Co nowego";
 "notes.highlights" = "Główne zmiany";
 "notes.features" = "Nowe funkcje";
