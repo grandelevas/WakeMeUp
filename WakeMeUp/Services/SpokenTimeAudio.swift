@@ -52,7 +52,7 @@ enum SpokenTimeAudio {
             if FileManager.default.fileExists(atPath: destination.path) {
                 try FileManager.default.removeItem(at: destination)
             }
-            let file = try AVAudioFile(forWriting: destination, settings: outputFormat.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+            let file = try AVAudioFile(forWriting: destination, settings: fileSettings, commonFormat: .pcmFormatInt16, interleaved: true)
             guard let ready = convert(mixed, to: file.processingFormat) else { return false }
             try file.write(from: ready)
             logWrittenFile(destination)
@@ -130,6 +130,19 @@ enum SpokenTimeAudio {
             channels: AVAudioChannelCount(SpokenFileFormat.channels),
             interleaved: true
         )!
+    }
+
+    /// Same dictionary build 68 passed to AVAudioFile. `format.settings` adds keys that writer did not use.
+    private static var fileSettings: [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: SpokenFileFormat.sampleRate,
+            AVNumberOfChannelsKey: SpokenFileFormat.channels,
+            AVLinearPCMBitDepthKey: SpokenFileFormat.bitDepth,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
     }
 
     /// #73 did not set a protection class. The log records whatever the container applied.

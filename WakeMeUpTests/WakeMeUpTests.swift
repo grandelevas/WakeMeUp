@@ -1385,7 +1385,7 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThan(samples[4], samples[5])
         XCTAssertGreaterThan(samples[5], samples[6])
         XCTAssertEqual(samples[7], 0)
-        XCTAssertEqual(SpokenFileFormat.sampleRate, 44_100)
+        XCTAssertEqual(SpokenFileFormat.sampleRate, 22_050)
         XCTAssertEqual(SpokenFileFormat.channels, 1)
         XCTAssertEqual(SpokenFileFormat.bitDepth, 16)
         XCTAssertLessThanOrEqual(12 + 4, SpokenFileFormat.maximumSeconds)
@@ -1436,7 +1436,7 @@ final class ReleaseNotesTests: XCTestCase {
         let bits = (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? NSNumber)?.intValue
             ?? (written.fileFormat.settings[AVLinearPCMBitDepthKey] as? Int)
         XCTAssertEqual(formatID, Int(kAudioFormatLinearPCM))
-        XCTAssertEqual(written.fileFormat.sampleRate, 44_100)
+        XCTAssertEqual(written.fileFormat.sampleRate, 22_050)
         XCTAssertEqual(Int(written.processingFormat.channelCount), 1)
         XCTAssertEqual(bits, 16)
         let duration = try XCTUnwrap(SpokenTimeAudio.duration(spokenURL))
