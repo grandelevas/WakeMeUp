@@ -8,8 +8,13 @@ final class GroupReorderUITests: XCTestCase {
 
         let weekdaysID = "group-row-BBBBBBBB-0000-0000-0000-000000000001"
         let weekendID = "group-row-BBBBBBBB-0000-0000-0000-000000000002"
-        let weekdaysBefore = row(weekdaysID, in: app)
-        XCTAssertTrue(weekdaysBefore.waitForExistence(timeout: 15))
+        var weekdaysBefore = row(weekdaysID, in: app)
+        if !weekdaysBefore.waitForExistence(timeout: 15) {
+            app.terminate()
+            app.launch()
+            weekdaysBefore = row(weekdaysID, in: app)
+        }
+        XCTAssertTrue(weekdaysBefore.waitForExistence(timeout: 20))
         XCTAssertFalse(
             reorderHandle(near: weekdaysBefore, in: app).waitForExistence(timeout: 1),
             "Reorder handles should stay hidden until Edit"

@@ -98,10 +98,9 @@ enum SpokenTimePlan {
         return identifier
     }
 
-    static func filename(parent: UUID, hour: Int, minute: Int, soundID: String = "") -> String {
-        let token = soundID.lowercased().filter { $0.isLetter || $0.isNumber }
-        let sound = token.isEmpty ? "" : "-\(token.prefix(24))"
-        return String(format: "%@%@-%02d%02d%@.caf", filePrefix, parent.uuidString.lowercased(), hour, minute, String(sound))
+    /// `spoken-<alarm id>-<hhmm>.caf`, the name #73 and #75 scheduled.
+    static func filename(parent: UUID, hour: Int, minute: Int) -> String {
+        String(format: "%@%@-%02d%02d.caf", filePrefix, parent.uuidString.lowercased(), hour, minute)
     }
 
     /// Polish uses 24-hour speech. English uses a 12-hour clock with AM or PM.
@@ -189,6 +188,14 @@ enum SpokenTimeMix {
             samples[start + index] = Int16(clamping: scaled)
         }
     }
+}
+
+/// The CAF #73 and #75 wrote, which AlarmKit played: 16-bit mono linear PCM at 22,050 Hz.
+enum SpokenFileFormat {
+    static let sampleRate: Double = 22_050
+    static let channels = 1
+    static let bitDepth = 16
+    static let maximumSeconds = AlarmSoundCheck.maximumSeconds
 }
 
 /// `AVSpeechSynthesizer.write` calls back with an empty buffer before any audio and again when it is done.

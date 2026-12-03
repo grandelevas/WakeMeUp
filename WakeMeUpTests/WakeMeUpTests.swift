@@ -1385,6 +1385,12 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThan(samples[4], samples[5])
         XCTAssertGreaterThan(samples[5], samples[6])
         XCTAssertEqual(samples[7], 0)
+        XCTAssertEqual(SpokenFileFormat.sampleRate, 22_050)
+        XCTAssertEqual(SpokenFileFormat.channels, 1)
+        XCTAssertEqual(SpokenFileFormat.bitDepth, 16)
+        XCTAssertLessThanOrEqual(12 + 4, SpokenFileFormat.maximumSeconds)
+        let legacyName = SpokenTimePlan.filename(parent: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!, hour: 6, minute: 30)
+        XCTAssertEqual(legacyName, "spoken-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-0630.caf")
     }
 
     func testSpokenFileInLibrarySoundsIsTheScheduledSound() throws {

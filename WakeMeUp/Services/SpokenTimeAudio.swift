@@ -5,7 +5,7 @@ import os
 private let speechLog = Logger(subsystem: "com.grandelevas.wakemeup", category: "SpokenTime")
 
 enum SpokenTimeAudio {
-    static let renderTimeoutSeconds: TimeInterval = 8
+    static let renderTimeoutSeconds: TimeInterval = 4
     static let supportedFormatIDs: Set<Int> = [0x6C70636D, 0x696D6134, 0x756C6177]
 
     /// Whole ringtone, then the spoken time once. A ringtone that would pass 30 seconds is shortened, with a short fade, before the phrase. False keeps the plain tone.
@@ -55,6 +55,7 @@ enum SpokenTimeAudio {
             let file = try AVAudioFile(forWriting: destination, settings: fileSettings, commonFormat: .pcmFormatInt16, interleaved: true)
             guard let ready = convert(mixed, to: file.processingFormat) else { return false }
             try file.write(from: ready)
+            logWrittenFile(destination)
             let speechPeak = peak(in: destination, afterFrame: toneFrames)
             let playable = isPlayable(destination) && speechPeak > 0
             if !playable {
@@ -121,19 +122,31 @@ enum SpokenTimeAudio {
     }
 
     private static var outputFormat: AVAudioFormat {
-        AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 22_050, channels: 1, interleaved: true)!
+        AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: SpokenFileFormat.sampleRate,
+            channels: AVAudioChannelCount(SpokenFileFormat.channels),
+            interleaved: true
+        )!
     }
 
     private static var fileSettings: [String: Any] {
         [
             AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 22_050,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
+            AVSampleRateKey: SpokenFileFormat.sampleRate,
+            AVNumberOfChannelsKey: SpokenFileFormat.channels,
+            AVLinearPCMBitDepthKey: SpokenFileFormat.bitDepth,
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false
         ]
+    }
+
+    /// #73 did not set a protection class. The log records whatever the container applied.
+    private static func logWrittenFile(_ url: URL) {
+        let protection = (try? url.resourceValues(forKeys: [.fileProtectionKey]))?.fileProtection?.rawValue ?? "container-default"
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        speechLog.info("wrote \(url.lastPathComponent, privacy: .public) \(self.duration(url) ?? -1, privacy: .public)s \(bytes, privacy: .public) bytes protection \(protection, privacy: .public) rate \(SpokenFileFormat.sampleRate, privacy: .public)")
     }
 
     private static func speechBuffer(phrase: String, languageCode: String) async -> AVAudioPCMBuffer? {
@@ -141,13 +154,6 @@ enum SpokenTimeAudio {
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVAudioPCMBuffer?, Never>) in
             box.start(continuation)
             Task { @MainActor in
-                let session = AVAudioSession.sharedInstance()
-                do {
-                    try session.setCategory(.playback, mode: .spokenAudio, options: [])
-                    try session.setActive(true)
-                } catch {
-                    speechLog.error("audio session before speech failed: \(error.localizedDescription, privacy: .public)")
-                }
                 let utterance = AVSpeechUtterance(string: phrase)
                 utterance.voice = AVSpeechSynthesisVoice(language: SpokenTimePlan.voiceLanguage(languageCode: languageCode))
                 utterance.rate = AVSpeechUtteranceDefaultSpeechRate
