@@ -91,6 +91,35 @@ enum AlarmManagerBridge {
     }
 }
 
+enum AskTimeSpeech {
+    /// The time button brings Wakito forward. A locked phone does not play app speech otherwise.
+    static let bringsAppForward = true
+    static let activatesSessionBeforeSpeaking = true
+    static let leavesTonePaused = true
+    static let sessionCategory = AVAudioSession.Category.playback
+    static let sessionMode = AVAudioSession.Mode.spokenAudio
+
+    enum Step: Equatable {
+        case pauseTone
+        case speak
+        case stayPaused
+    }
+
+    /// Pause first, say the time once, and do not start the tone again.
+    static func steps(enabled: Bool, secondsSinceLastSpeech: TimeInterval) -> [Step] {
+        var steps: [Step] = [.pauseTone]
+        if DismissSpeech.shouldSpeak(enabled: enabled, action: .askTime), secondsSinceLastSpeech >= 3 {
+            steps.append(.speak)
+        }
+        steps.append(.stayPaused)
+        return steps
+    }
+
+    static func languageCode(preferredLocalizations: [String]) -> String {
+        preferredLocalizations.first.map { String($0.prefix(2)).lowercased() } ?? "en"
+    }
+}
+
 enum DismissSpeech {
     enum Action: Equatable { case askTime, stop, snooze }
     /// The time is spoken from the first button. Stop and snooze stay quiet.
@@ -114,7 +143,7 @@ enum SpokenTimeSpeaker {
         }
         lastSpoken = now
         lock.unlock()
-        let code = Bundle.main.preferredLocalizations.first.map { String($0.prefix(2)) } ?? "en"
+        let code = AskTimeSpeech.languageCode(preferredLocalizations: Bundle.main.preferredLocalizations)
         let phrase = SpokenTimePlan.currentPhrase(at: now, languageCode: code, calendar: .current)
         await speak(phrase, languageCode: code)
     }
@@ -140,7 +169,7 @@ private final class TimeAnnouncer: NSObject, AVSpeechSynthesizerDelegate, @unche
     func speak(_ phrase: String, languageCode: String) async {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .spokenAudio, options: [])
+            try session.setCategory(AskTimeSpeech.sessionCategory, mode: AskTimeSpeech.sessionMode, options: [])
             try session.setActive(true)
         } catch {
             speechLog.error("audio session failed \(error.localizedDescription, privacy: .public)")

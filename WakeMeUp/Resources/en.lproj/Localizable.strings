@@ -300,8 +300,9 @@
 "sharing.signIn" = "Sign in to iCloud to share alarms.";
 
 "settings.speakTime" = "Speak the time";
-"settings.speakTime.help" = "What time is it? says the time and leaves the alarm on. Stop is the button that turns it off.";
+"settings.speakTime.help" = "What time is it? pauses the alarm and says the time. Turn off ends it. The tone stays quiet after the time is spoken until you turn it off or resume.";
 "ringing.askTime" = "What time is it?";
+"ringing.turnOff" = "Turn off";
 "ringing.resume" = "Resume";
 "icloud.restoring" = "Restoring from iCloud…";
 "icloud.unavailable" = "iCloud is unavailable. Changes stay on this iPhone and will sync when iCloud is back.";
