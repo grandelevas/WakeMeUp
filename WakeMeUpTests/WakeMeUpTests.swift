@@ -3115,7 +3115,8 @@ final class ListHygieneTests: XCTestCase {
     func testAOneTimeAlarmUsesTheChosenCalendarDay() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 18))!
+        let ahead = calendar.date(byAdding: .day, value: 10, to: Date())!
+        let day = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: ahead)!
         var draft = AlarmDraft.makeNew(now: day, calendar: calendar, snoozeMinutes: 9, soundID: "bell")
         draft.hour = 6
         draft.minute = 30
@@ -3124,17 +3125,21 @@ final class ListHygieneTests: XCTestCase {
         draft.repeatDays = []
         draft.label = "Friday"
         let alarm = draft.makeAlarm(calendar: calendar)
-        let expected = calendar.date(from: DateComponents(year: 2026, month: 12, day: 4, hour: 6, minute: 30))
+        let expected = calendar.date(bySettingHour: 6, minute: 30, second: 0, of: ahead)!
         XCTAssertEqual(alarm?.firesOnceAt, expected)
         XCTAssertEqual(alarm?.schedule.repeatDays, [])
-        XCTAssertEqual(AlarmSystemSchedule.fixedDate(for: alarm!), expected)
+        XCTAssertEqual(AlarmSystemSchedule.fixedDate(for: alarm!, now: expected.addingTimeInterval(-60)), expected)
         draft.repeatDays = [.friday]
         let weekly = draft.makeAlarm(calendar: calendar)
         XCTAssertNil(weekly?.firesOnceAt)
         XCTAssertNil(AlarmSystemSchedule.fixedDate(for: weekly!))
-        let label = AlarmDateLabel.text(for: expected!, locale: Locale(identifier: "pl_PL"), calendar: calendar)
-        XCTAssertTrue(label.localizedCaseInsensitiveContains("4"))
-        XCTAssertTrue(label.localizedCaseInsensitiveContains("gru"))
+        let label = AlarmDateLabel.text(for: expected, locale: Locale(identifier: "pl_PL"), calendar: calendar)
+        XCTAssertTrue(label.contains(String(calendar.component(.day, from: expected))))
+        let month = DateFormatter()
+        month.locale = Locale(identifier: "pl_PL")
+        month.calendar = calendar
+        month.dateFormat = "MMM"
+        XCTAssertTrue(label.localizedCaseInsensitiveContains(month.string(from: expected)))
         let reopened = AlarmDraft(alarm: alarm!, calendar: calendar)
         XCTAssertEqual(
             AlarmFireMoment.combining(day: reopened.scheduledDay, hour: reopened.hour, minute: reopened.minute, calendar: calendar),
