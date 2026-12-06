@@ -32,7 +32,22 @@ enum VideoFiles {
     static func install(from source: URL, id: String) async throws -> String {
         guard VideoMessagePolicy.isVideoID(id) else { throw VideoInstallError.unreadable }
         let destination = try directory().appendingPathComponent("\(id).\(VideoMessagePolicy.fileExtension)")
-        try await VideoCompressor.export(source: source, to: destination)
+        let scratch = try directory().appendingPathComponent("\(id)-incoming.\(source.pathExtension.isEmpty ? "mov" : source.pathExtension)")
+        if FileManager.default.fileExists(atPath: scratch.path) {
+            try FileManager.default.removeItem(at: scratch)
+        }
+        try FileManager.default.copyItem(at: source, to: scratch)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        do {
+            try await VideoCompressor.export(source: scratch, to: destination)
+        } catch {
+            let bytes = VideoFileCheck.byteCount(at: scratch)
+            guard VideoMessagePolicy.fits(byteCount: bytes) else { throw error }
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: scratch, to: destination)
+        }
         VideoPoster.write(from: destination, id: id)
         guard VideoMessagePolicy.fits(byteCount: VideoFileCheck.byteCount(at: destination)) else {
             try? FileManager.default.removeItem(at: destination)

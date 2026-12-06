@@ -67,6 +67,11 @@ final class AlarmKitEngine {
             alarmLog.error("AlarmKit schedule skipped; authorization is \(String(describing: permission), privacy: .public)")
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
+        if alertingIDs()?.contains(alarm.id) == true {
+            AlarmScheduleLog.append("left \(alarm.id.uuidString) alerting; a refresh does not cancel a ringing alarm")
+            let sound = AlarmScheduleMemory.sound(for: alarm.id)
+            return AlarmKitAttempt(permission: .authorized, namedSoundError: nil, defaultSoundError: nil, scheduledSound: sound ?? "alerting")
+        }
         if AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: scheduledIDs()?.contains(alarm.id) == true) {
             cancel(id: alarm.id)
             AlarmScheduleLog.append("cancelled \(alarm.id.uuidString) before scheduling \(soundOverride ?? "catalog"). AlarmKit error 0 is a second schedule of an id that is already registered.")

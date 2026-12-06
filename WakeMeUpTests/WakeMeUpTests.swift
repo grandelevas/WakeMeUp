@@ -4133,6 +4133,67 @@ final class PickedVideoFileTests: XCTestCase {
         XCTAssertTrue(VideoMessageNotice.load(defaults: defaults).isEmpty)
         XCTAssertEqual(VideoMessageNotice.identifier(alarmID: id), "video-message-\(id.uuidString)")
     }
+
+    func testStoppingAReceivedVideoAlarmFindsTheClipEvenAfterTheAlarmIsGone() {
+        let id = UUID()
+        let sender = UUID()
+        let alarm = Alarm(
+            id: id,
+            schedule: .wallClock(hour: 7, minute: 0, repeatDays: []),
+            label: "From Akhi",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            videoFileID: "video-clip",
+            origin: .remote(senderID: sender, senderName: "Akhi", commandID: UUID()),
+            resumeWhenGroupEnables: nil
+        )
+        let file = URL(fileURLWithPath: "/tmp/video-clip.mp4")
+        let ready = VideoMessageNotice.stopReport(
+            alarmID: id,
+            alarms: [alarm],
+            arms: [],
+            fileURL: { $0 == "video-clip" ? file : nil },
+            byteCount: { _ in 1_200 }
+        )
+        XCTAssertTrue(ready.shouldPost)
+        XCTAssertTrue(ready.assetPresent)
+        XCTAssertEqual(ready.byteCount, 1_200)
+        XCTAssertEqual(ready.path, file.path)
+        XCTAssertTrue(ready.logLine.contains("asset present"))
+        let stored = VideoNoticeArm(alarmID: id, videoFileID: "video-clip", label: "From Akhi", fireAt: Date())
+        let gone = VideoMessageNotice.stopReport(
+            alarmID: id,
+            alarms: [],
+            arms: [stored],
+            fileURL: { _ in file },
+            byteCount: { _ in 800 }
+        )
+        XCTAssertTrue(gone.shouldPost)
+        XCTAssertEqual(gone.videoFileID, "video-clip")
+        XCTAssertEqual(gone.label, "From Akhi")
+        let missing = VideoMessageNotice.stopReport(
+            alarmID: id,
+            alarms: [alarm],
+            arms: [],
+            fileURL: { _ in nil },
+            byteCount: { _ in 0 }
+        )
+        XCTAssertFalse(missing.shouldPost)
+        XCTAssertEqual(missing.reason, "asset missing")
+        XCTAssertTrue(missing.logLine.contains("asset missing"))
+        let plain = VideoMessageNotice.stopReport(
+            alarmID: UUID(),
+            alarms: [],
+            arms: [],
+            fileURL: { _ in nil },
+            byteCount: { _ in 0 }
+        )
+        XCTAssertEqual(plain.reason, "no alarm and no stored arm")
+    }
 }
 
 final class EditorDraftSessionTests: XCTestCase {

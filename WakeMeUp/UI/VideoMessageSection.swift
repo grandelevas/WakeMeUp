@@ -154,7 +154,17 @@ struct VideoMessagePlayer: View {
             .padding(12)
             .accessibilityIdentifier("replay-video")
         }
-        .onAppear { start() }
+        .onAppear {
+            AlarmScheduleLog.append("video player \(url.lastPathComponent) path \(url.path) size \(VideoFileCheck.byteCount(at: url))")
+            start()
+            if let item = player.currentItem, item.status == .failed {
+                AlarmScheduleLog.append("video player \(url.lastPathComponent) error \(item.error?.localizedDescription ?? "failed")")
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification)) { note in
+            let message = (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription ?? "failed"
+            AlarmScheduleLog.append("video player \(url.lastPathComponent) error \(message)")
+        }
         .onDisappear { player.pause() }
         .accessibilityLabel("video.play")
     }

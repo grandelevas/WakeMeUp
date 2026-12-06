@@ -103,6 +103,13 @@ enum AlarmDiagnosticsText {
             lines.append("AlarmKit \(state)")
             lines.append("sound \(sound)")
             lines.append(facts.exists ? facts.summary : "file missing \(sound)")
+            if let video = alarm.videoFileID {
+                let url = VideoFiles.url(id: video)
+                let bytes = url.map { VideoFileCheck.byteCount(at: $0) } ?? 0
+                lines.append("video \(video) \(url == nil ? "missing" : "present") \(bytes) bytes \(url?.path ?? "")")
+            } else {
+                lines.append("video none")
+            }
             lines.append("")
         }
         let known = Set(alarms.map(\.id))
