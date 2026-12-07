@@ -1013,8 +1013,11 @@ final class AppModel {
                         if let file = try? await cloudKit.videoFile(named: videoID, grant: grant, asOwner: asOwner),
                            let installed = try? await VideoFiles.install(from: file, id: videoID) {
                             alarm.videoFileID = installed
+                            let url = VideoFiles.url(id: installed)
+                            AlarmScheduleLog.append("video download \(videoID) saved \(url?.path ?? "-") size \(url.map { VideoFileCheck.byteCount(at: $0) } ?? 0)")
                         } else {
-                            alarm.videoFileID = nil
+                            alarm.videoFileID = videoID
+                            AlarmScheduleLog.append("video download \(videoID) failed; id kept for \(alarm.id.uuidString)")
                         }
                         command.alarm = alarm
                     }
@@ -1107,6 +1110,7 @@ final class AppModel {
                     )
                 }
             }
+            await fetchMissingVideos(grant: updated, asOwner: asOwner)
         }
         await syncPersonalCloud()
         await reschedule(requestAccess: false)
@@ -1114,6 +1118,29 @@ final class AppModel {
         await cloudKit.ensureDatabaseSubscriptions()
         await acceptReturnInvitesIfNeeded()
         RemoteRefresh.schedule()
+    }
+
+    /// A received clip that did not land the first time is fetched again. The alarm keeps the video id.
+    private func fetchMissingVideos(grant: ShareGrant, asOwner: Bool) async {
+        guard let cloudKit else { return }
+        let sender = asOwner ? grant.grantee?.id : grant.owner.id
+        guard let sender else { return }
+        for alarm in snapshot.library.alarms {
+            guard case let .remote(senderID, _, _) = alarm.origin, senderID == sender else { continue }
+            guard let videoID = alarm.videoFileID, VideoMessageNotice.shouldPost(videoFileID: videoID) else { continue }
+            if VideoFiles.url(id: videoID) != nil { continue }
+            do {
+                guard let file = try await cloudKit.videoFile(named: videoID, grant: grant, asOwner: asOwner) else {
+                    AlarmScheduleLog.append("video fetch \(videoID) for \(alarm.id.uuidString) no asset")
+                    continue
+                }
+                let installed = try await VideoFiles.install(from: file, id: videoID)
+                let url = VideoFiles.url(id: installed)
+                AlarmScheduleLog.append("video fetch \(videoID) saved \(url?.path ?? "-") size \(url.map { VideoFileCheck.byteCount(at: $0) } ?? 0)")
+            } catch {
+                AlarmScheduleLog.append("video fetch \(videoID) for \(alarm.id.uuidString) failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     private func flushPendingCommands() async {
@@ -1682,7 +1709,7 @@ final class AppModel {
         let parent = SpokenTimeFamily.parent(of: id) ?? id
         noteRemoteAlarmDismissed(parent)
         await coordinator.stop(id: id)
-        notifyStoppedAlarm(parent)
+        await notifyStoppedAlarm(parent)
         retireOneTimeAlarms(rungIDs: [parent])
         if ringingAlarmID == id || ringingAlarmID == parent {
             ringingAlarmID = nil
@@ -1703,7 +1730,7 @@ final class AppModel {
         guard let link = alarm.songLink else { return }
         noteRemoteAlarmDismissed(alarm.id)
         await coordinator.stop(id: alarm.id)
-        notifyStoppedAlarm(alarm.id)
+        await notifyStoppedAlarm(alarm.id)
         retireOneTimeAlarms(rungIDs: [alarm.id])
         ringingAlarmID = nil
         await UIApplication.shared.open(link.url)
@@ -1761,7 +1788,7 @@ final class AppModel {
             if let alarmID {
                 noteRemoteAlarmDismissed(alarmID)
                 await coordinator.stop(id: alarmID)
-                notifyStoppedAlarm(alarmID)
+                await notifyStoppedAlarm(alarmID)
                 retireOneTimeAlarms(rungIDs: [alarmID])
             }
         default:
@@ -1826,31 +1853,18 @@ final class AppModel {
         }
         VideoMessageNotice.save(split.keep, defaults: .standard)
         refreshVideoNoticeArms()
-        for arm in split.post where VideoFiles.url(id: arm.videoFileID) != nil {
+        for arm in split.post {
+            if VideoFiles.url(id: arm.videoFileID) == nil {
+                AlarmScheduleLog.append("video due \(arm.alarmID.uuidString) asset missing \(arm.videoFileID)")
+                continue
+            }
             deliverVideoNotice(arm)
         }
     }
 
-    private func notifyStoppedAlarm(_ id: UUID) {
+    private func notifyStoppedAlarm(_ id: UUID) async {
         guard !suppressPermissionBanner else { return }
-        var arms = VideoMessageNotice.load(defaults: .standard)
-        let stored = arms.first { $0.alarmID == id }
-        let arm: VideoNoticeArm
-        if let info = videoNotice(for: id) {
-            let fireAt = stored.map { min($0.fireAt, Date()) } ?? Date()
-            arm = VideoNoticeArm(alarmID: id, videoFileID: info.videoFileID, label: info.label, fireAt: fireAt)
-        } else if let stored, stored.fireAt <= .now {
-            arm = stored
-        } else {
-            return
-        }
-        if let stored, stored.fireAt <= .now {
-            arms.removeAll { $0.alarmID == id }
-            VideoMessageNotice.save(arms, defaults: .standard)
-        }
-        refreshVideoNoticeArms()
-        guard VideoFiles.url(id: arm.videoFileID) != nil else { return }
-        deliverVideoNotice(arm)
+        await VideoNoticeDelivery.announce(alarmID: id, alarms: snapshot.library.alarms)
     }
 
     private func videoNotice(for id: UUID) -> (videoFileID: String, label: String)? {
@@ -1865,35 +1879,18 @@ final class AppModel {
     }
 
     private func postVideoNotice(_ arm: VideoNoticeArm) async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        if settings.authorizationStatus == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
-        }
-        let content = UNMutableNotificationContent()
-        content.title = String(localized: "video.notice.title")
-        let name = arm.label.isEmpty ? String(localized: "alarm.defaultLabel") : arm.label
-        content.body = String(format: String(localized: "video.notice.body"), name)
-        content.sound = .default
-        content.userInfo = [
-            VideoMessageNotice.userInfoKey: arm.alarmID.uuidString,
-            "alarmID": arm.alarmID.uuidString,
-            VideoMessageNotice.fileInfoKey: arm.videoFileID
-        ]
-        let request = UNNotificationRequest(
-            identifier: VideoMessageNotice.identifier(alarmID: arm.alarmID),
-            content: content,
-            trigger: nil
-        )
-        try? await center.add(request)
+        let outcome = await VideoNoticeDelivery.post(arm)
+        AlarmScheduleLog.append("video due \(arm.alarmID.uuidString) notification \(outcome)")
     }
 
     private func openVideoMessage(fileID: String) {
-        guard VideoFiles.url(id: fileID) != nil else {
+        guard let url = VideoFiles.url(id: fileID) else {
+            AlarmScheduleLog.append("video open \(fileID) missing")
             playingVideoFileID = nil
             statusNotice = String(localized: "video.missing")
             return
         }
+        AlarmScheduleLog.append("video open \(fileID) path \(url.path) size \(VideoFileCheck.byteCount(at: url))")
         playingVideoFileID = fileID
     }
 

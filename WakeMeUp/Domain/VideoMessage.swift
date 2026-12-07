@@ -66,6 +66,22 @@ enum PickedVideoFile {
     }
 }
 
+struct VideoStopReport: Equatable {
+    var alarmID: UUID
+    var videoFileID: String?
+    var label: String
+    var assetPresent: Bool
+    var byteCount: Int
+    var path: String?
+    var shouldPost: Bool
+    var reason: String
+
+    var logLine: String {
+        let asset = assetPresent ? "present" : "missing"
+        return "video stop \(alarmID.uuidString) asset \(asset) path \(path ?? "-") size \(byteCount) post \(shouldPost ? "yes" : "no") \(reason)"
+    }
+}
+
 struct VideoNoticeArm: Equatable, Codable {
     var alarmID: UUID
     var videoFileID: String
@@ -177,6 +193,72 @@ enum VideoMessageNotice {
 
     private static func owesNotice(_ arm: VideoNoticeArm, now: Date) -> Bool {
         arm.fireAt <= now && now.timeIntervalSince(arm.fireAt) <= staleAfter
+    }
+
+    /// What a Stop press can announce. The alarm may already have been removed from the library;
+    /// a stored arm still points at the clip.
+    static func stopReport(
+        alarmID: UUID,
+        alarms: [Alarm],
+        arms: [VideoNoticeArm],
+        fileURL: (String) -> URL?,
+        byteCount: (URL) -> Int
+    ) -> VideoStopReport {
+        let alarm = alarms.first { $0.id == alarmID }
+        let arm = arms.first { $0.alarmID == alarmID }
+        let fileID = alarm?.videoFileID ?? arm?.videoFileID
+        let label = {
+            let named = alarm?.label ?? arm?.label ?? ""
+            return named
+        }()
+        guard let fileID, shouldPost(videoFileID: fileID) else {
+            let reason = (alarm == nil && arm == nil) ? "no alarm and no stored arm" : "no video"
+            return VideoStopReport(
+                alarmID: alarmID,
+                videoFileID: fileID,
+                label: label,
+                assetPresent: false,
+                byteCount: 0,
+                path: nil,
+                shouldPost: false,
+                reason: reason
+            )
+        }
+        guard let url = fileURL(fileID) else {
+            return VideoStopReport(
+                alarmID: alarmID,
+                videoFileID: fileID,
+                label: label,
+                assetPresent: false,
+                byteCount: 0,
+                path: nil,
+                shouldPost: false,
+                reason: "asset missing"
+            )
+        }
+        let bytes = byteCount(url)
+        guard bytes > 0 else {
+            return VideoStopReport(
+                alarmID: alarmID,
+                videoFileID: fileID,
+                label: label,
+                assetPresent: false,
+                byteCount: 0,
+                path: url.path,
+                shouldPost: false,
+                reason: "asset empty"
+            )
+        }
+        return VideoStopReport(
+            alarmID: alarmID,
+            videoFileID: fileID,
+            label: label,
+            assetPresent: true,
+            byteCount: bytes,
+            path: url.path,
+            shouldPost: true,
+            reason: "stopped"
+        )
     }
 
     private static func upcomingFire(of alarm: Alarm, now: Date, calendar: Calendar) -> Date? {

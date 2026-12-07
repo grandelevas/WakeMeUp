@@ -20,6 +20,8 @@ struct SpeakTimeOnStopIntent: LiveActivityIntent {
             await MainActor.run { AlarmManagerBridge.cancelRepeats(of: identifier) }
             if let model = await MainActor.run(body: { AppRuntime.model }) {
                 await model.dismissAlarmFromSystem(identifier)
+            } else {
+                await VideoNoticeDelivery.announce(alarmID: identifier, alarms: nil)
             }
         }
         return .result()

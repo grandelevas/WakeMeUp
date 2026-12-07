@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-10",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Stopping an alarm that has a video message posts the notification, including an alarm someone sent you."
+          ],
+          "features": [
+            "Diagnostics records whether the video file is on the phone, and whether the notification was posted."
+          ],
+          "fixes": [
+            "The Stop button now waits until that notification is delivered, even when Wakito is not on screen."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Wyłączenie alarmu z nagraniem wideo pokazuje powiadomienie, także gdy alarm przysłał ktoś inny."
+          ],
+          "features": [
+            "Diagnostyka zapisuje, czy plik wideo jest w telefonie i czy powiadomienie zostało wysłane."
+          ],
+          "fixes": [
+            "Przycisk wyłączenia czeka, aż powiadomienie dotrze, nawet gdy Wakito nie jest na ekranie."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-09",
       "changes": {
         "en": {
