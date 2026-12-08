@@ -837,6 +837,26 @@ final class PermissionTests: XCTestCase {
             OutgoingVoice.payload(soundID: "classic", voiceName: "voice-1", uploaded: true),
             OutgoingVoice.Payload(soundID: "voice-1", voiceRecordName: "voice-1", warn: false)
         )
+        let toneID = "15FF7945-F4AA-402A-AD52-7B6A60C7F1D8"
+        let tone = CustomSound(id: toneID, displayName: "Mine", filename: "\(toneID).caf")
+        XCTAssertFalse(SharedAlarmTone.isImported("classic", customSounds: [tone]))
+        XCTAssertFalse(SharedAlarmTone.isImported("voice-1", customSounds: [tone]))
+        XCTAssertTrue(SharedAlarmTone.isImported(toneID, customSounds: [tone]))
+        XCTAssertEqual(SharedAlarmTone.ringingFilename(soundID: toneID, customSounds: [tone]), "\(toneID).caf")
+        XCTAssertEqual(SoundFiles.alarmKitName(for: toneID, customSounds: []), "\(toneID).wav")
+        XCTAssertEqual(SoundFiles.alarmKitName(for: toneID, customSounds: [tone]), "\(toneID).caf")
+        XCTAssertEqual(
+            SharedAlarmTone.payload(soundID: toneID, uploaded: true),
+            SharedAlarmTone.Payload(soundID: toneID, recordName: toneID, warn: false)
+        )
+        XCTAssertEqual(
+            SharedAlarmTone.payload(soundID: toneID, uploaded: false),
+            SharedAlarmTone.Payload(soundID: SoundCatalog.defaultID, recordName: nil, warn: true)
+        )
+        XCTAssertEqual(
+            SharedAlarmTone.received(soundID: toneID, displayName: "Akhi", filename: "\(toneID).caf").displayName,
+            "Akhi"
+        )
         func assetFile() throws -> CKAsset {
             let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(UUID().uuidString).m4a")
             try Data([0]).write(to: file)
@@ -3613,8 +3633,25 @@ final class EditingUXTests: XCTestCase {
         let commandData = try JSONEncoder().encode(command)
         var commandObject = try JSONSerialization.jsonObject(with: commandData) as! [String: Any]
         commandObject.removeValue(forKey: "videoRecordName")
+        commandObject.removeValue(forKey: "soundRecordName")
         let decodedCommand = try JSONDecoder().decode(RemoteAlarmCommand.self, from: JSONSerialization.data(withJSONObject: commandObject))
         XCTAssertNil(decodedCommand.videoRecordName)
+        XCTAssertNil(decodedCommand.soundRecordName)
+    }
+
+    func testAReceivedCustomToneIsCopiedIntoLibrarySounds() throws {
+        let id = "15FF7945-F4AA-402A-AD52-7B6A60C7F1D8"
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).caf")
+        try Data("tone-bytes".utf8).write(to: source)
+        let sound = try SharedToneFiles.install(from: source, soundID: id, displayName: "Akhi")
+        XCTAssertEqual(sound.id, id)
+        XCTAssertEqual(sound.displayName, "Akhi")
+        XCTAssertEqual(sound.filename, "\(id).caf")
+        let stored = try SoundFiles.librarySoundsDirectory().appendingPathComponent(sound.filename)
+        XCTAssertEqual(try Data(contentsOf: stored), Data("tone-bytes".utf8))
+        XCTAssertEqual(SoundFiles.alarmKitName(for: id, customSounds: [sound]), sound.filename)
+        try? FileManager.default.removeItem(at: source)
+        try? FileManager.default.removeItem(at: stored)
     }
 
     private func share(owner: Participant, grantee: Participant?) -> ShareGrant {

@@ -872,6 +872,39 @@ enum WakeNowSchedule {
     }
 }
 
+enum SharedAlarmTone {
+    struct Payload: Equatable {
+        var soundID: String
+        var recordName: String?
+        var warn: Bool
+    }
+
+    /// An imported ringtone. Voice clips and bundled catalog sounds are not included.
+    static func isImported(_ soundID: String, customSounds: [CustomSound]) -> Bool {
+        guard !soundID.hasPrefix("voice-"), !SoundCatalog.isBundled(soundID) else { return false }
+        return customSounds.contains { $0.id == soundID }
+    }
+
+    /// The file AlarmKit plays. An imported tone is stored as `{id}.caf`.
+    static func ringingFilename(soundID: String, customSounds: [CustomSound]) -> String? {
+        guard let custom = customSounds.first(where: { $0.id == soundID }) else { return nil }
+        return VoiceFiles.ringingFilename(stored: custom.filename)
+    }
+
+    /// A failed upload keeps the alarm and uses the built-in sound.
+    static func payload(soundID: String, uploaded: Bool) -> Payload {
+        if uploaded {
+            return Payload(soundID: soundID, recordName: soundID, warn: false)
+        }
+        return Payload(soundID: SoundCatalog.defaultID, recordName: nil, warn: true)
+    }
+
+    static func received(soundID: String, displayName: String, filename: String) -> CustomSound {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return CustomSound(id: soundID, displayName: name.isEmpty ? soundID : name, filename: filename)
+    }
+}
+
 enum OutgoingVoice {
     struct Payload: Equatable {
         var soundID: String
@@ -908,6 +941,8 @@ struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
     var enabled: Bool?
     /// Record name of the WMVoice asset in the same zone, when this alarm has a voice message.
     var voiceRecordName: String? = nil
+    /// Record name of the WMVoice `Audio` asset for an imported ringtone. The alarm's `soundID` stays the original id.
+    var soundRecordName: String? = nil
     /// Record name of the WMVoice record whose `Video` asset is this alarm's video message.
     var videoRecordName: String? = nil
     /// Display name of the person who wrote this command. The receiver must not substitute their own name.

@@ -1024,6 +1024,19 @@ final class AppModel {
                         }
                         command.alarm = alarm
                     }
+                    if var alarm = command.alarm, let record = command.soundRecordName {
+                        let senderName = PersonName.senderName(command: command, grant: updated)
+                        if let file = try? await cloudKit.voiceFile(named: record, grant: grant, asOwner: asOwner),
+                           let sound = try? SharedToneFiles.install(from: file, soundID: alarm.soundID, displayName: senderName) {
+                            newSounds.append(sound)
+                            let bytes = SoundFiles.previewURL(for: sound.id, customSounds: [sound]).map { VoiceFileCheck.byteCount(at: $0) } ?? 0
+                            AlarmScheduleLog.append("custom tone download \(record) saved \(sound.filename) size \(bytes)")
+                        } else {
+                            alarm.soundID = SoundCatalog.defaultID
+                            AlarmScheduleLog.append("custom tone download \(record) for \(alarm.id.uuidString) failed")
+                        }
+                        command.alarm = alarm
+                    }
                     if var alarm = command.alarm, command.voiceRecordName != nil {
                         let voiceID = command.voiceRecordName ?? ""
                         var installed = false
@@ -1352,6 +1365,35 @@ final class AppModel {
         var installed: CustomSound?
         var voiceWarning: String?
         var voiceDetail = ""
+        var toneRecordName: String?
+        var toneWarning: String?
+        var toneDetail = ""
+        if SharedAlarmTone.isImported(alarm.soundID, customSounds: snapshot.customSounds) {
+            let recordName = alarm.soundID
+            let filename = SharedAlarmTone.ringingFilename(soundID: recordName, customSounds: snapshot.customSounds) ?? "\(recordName).caf"
+            var uploaded = false
+            if let directory = try? SoundFiles.librarySoundsDirectory() {
+                let url = directory.appendingPathComponent(filename)
+                if FileManager.default.fileExists(atPath: url.path) {
+                    do {
+                        try await cloudKit.saveVoice(file: url, recordName: recordName, grant: grant, asOwner: writingAsOwner)
+                        uploaded = true
+                        AlarmScheduleLog.append("custom tone upload \(recordName) \(filename) ok")
+                    } catch {
+                        toneDetail = CloudKitErrorText.userFacingDetail(for: error) ?? ""
+                        AlarmScheduleLog.append("custom tone upload \(recordName) \(filename) failed: \(error.localizedDescription)")
+                    }
+                } else {
+                    AlarmScheduleLog.append("custom tone upload \(recordName) \(filename) missing")
+                }
+            }
+            let payload = SharedAlarmTone.payload(soundID: alarm.soundID, uploaded: uploaded)
+            alarm.soundID = payload.soundID
+            toneRecordName = payload.recordName
+            if payload.warn {
+                toneWarning = String(localized: "sharing.sound.skipped")
+            }
+        }
         if let voiceFile {
             if alarm.soundID.hasPrefix("voice-") {
                 voiceName = alarm.soundID
@@ -1411,6 +1453,7 @@ final class AppModel {
             enabled: true
         )
         command.voiceRecordName = voiceName
+        command.soundRecordName = toneRecordName
         command.videoRecordName = videoName
         command.senderName = PersonName.nonempty(snapshot.profile.displayName)
         command.senderUserRecordName = await cloudKit.currentUserRecordName()
@@ -1425,6 +1468,8 @@ final class AppModel {
             try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
             if let voiceWarning {
                 report(summary: voiceWarning, detail: voiceDetail)
+            } else if let toneWarning {
+                report(summary: toneWarning, detail: toneDetail)
             } else if let videoWarning {
                 report(summary: videoWarning, detail: videoDetail)
             } else if immediately {
