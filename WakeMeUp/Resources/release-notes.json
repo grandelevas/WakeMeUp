@@ -2,27 +2,33 @@
   "entries": [
     {
       "version": "1.0.0",
-      "date": "2026-12-11",
+      "date": "2026-12-12",
       "changes": {
         "en": {
           "highlights": [
+            "Sharing no longer stays on Connecting both ways after that step finishes.",
             "An alarm you send can ring with your own imported ringtone on your friend's phone."
           ],
           "features": [
+            "Diagnostics records each step of the two-way connection and whether a received alarm was applied.",
             "Diagnostics records whether that ringtone was uploaded and whether the other phone saved it."
           ],
           "fixes": [
+            "A slow return connection no longer holds up alarms the other person already sent.",
             "If the ringtone cannot be sent, the alarm still arrives and uses the standard sound."
           ]
         },
         "pl": {
           "highlights": [
+            "Udostępnianie nie zostaje na „Łączenie w obie strony” po zakończeniu tego kroku.",
             "Alarm, który wysyłasz, może dzwonić Twoim własnym dzwonkiem na telefonie znajomego."
           ],
           "features": [
+            "Diagnostyka zapisuje kolejne kroki połączenia w obie strony i czy odebrany alarm został zapisany.",
             "Diagnostyka zapisuje, czy dzwonek został wysłany i czy drugi telefon go zapisał."
           ],
           "fixes": [
+            "Wolne połączenie zwrotne nie wstrzymuje już alarmów, które druga osoba wysłała.",
             "Gdy dzwonka nie da się wysłać, alarm i tak dociera i gra standardowym dźwiękiem."
           ]
         }

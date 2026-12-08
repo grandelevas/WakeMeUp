@@ -2096,6 +2096,12 @@ final class ContactRosterTests: XCTestCase {
         XCTAssertTrue(
             MutualInvite.shouldCreateReturnShare(accepted: accepted, profileID: me, existing: [accepted])
         )
+        XCTAssertEqual(
+            ContactActionPolicy.route(for: contacts[0], grants: [accepted, reciprocal]),
+            .theirZone(acceptedID)
+        )
+        XCTAssertNil(ShareLinkingStatus.afterStep(previous: nil))
+        XCTAssertEqual(ShareLinkingStatus.afterStep(previous: "Accepting…"), "Accepting…")
     }
 
     func testAnAcceptedInviteCanWakeWithoutTheReturnShare() {
