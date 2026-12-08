@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-12",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Sharing no longer stays on Connecting both ways after that step finishes."
+          ],
+          "features": [
+            "Diagnostics records each step of the two-way connection and whether a received alarm was applied."
+          ],
+          "fixes": [
+            "A slow return connection no longer holds up alarms the other person already sent."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Udostępnianie nie zostaje na „Łączenie w obie strony” po zakończeniu tego kroku."
+          ],
+          "features": [
+            "Diagnostyka zapisuje kolejne kroki połączenia w obie strony i czy odebrany alarm został zapisany."
+          ],
+          "fixes": [
+            "Wolne połączenie zwrotne nie wstrzymuje już alarmów, które druga osoba wysłała."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-10",
       "changes": {
         "en": {

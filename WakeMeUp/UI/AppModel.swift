@@ -944,8 +944,6 @@ final class AppModel {
         retireOneTimeAlarms()
         retireCalendarAlarms()
         await cloudKit.prepareForRefresh()
-        await createMissingReturnShares()
-        await publishMissingReturnLinks()
         let grants = snapshot.permissions.grants.filter { $0.cloudKitRootRecordName != nil && $0.state != .revoked }
         for grant in grants {
             let asOwner = grant.owner.id == snapshot.profile.id
@@ -978,6 +976,9 @@ final class AppModel {
                 sealExisting: sealExisting
             )
             remoteLog.error("refresh grant \(grant.id.uuidString, privacy: .public) asOwner \(asOwner ? "yes" : "no", privacy: .public) commands \(commands.count, privacy: .public) fresh \(decision.apply.count, privacy: .public) seal \(decision.seal.count, privacy: .public)")
+            if !commands.isEmpty || !decision.seal.isEmpty {
+                AlarmScheduleLog.append("commands on \(grant.id.uuidString) owner \(asOwner ? "yes" : "no") count \(commands.count) apply \(decision.apply.count) seal \(decision.seal.count)")
+            }
             applied.append(contentsOf: decision.seal)
             let alreadyOnPhone = Set(library.alarms.map(\.id))
             var acknowledged: [UUID] = []
@@ -987,6 +988,7 @@ final class AppModel {
                 let mine = snapshot.profile.id
                 guard IncomingCommandPolicy.shouldApply(command: command, profileID: mine) else {
                     remoteLog.error("skip command \(command.id.uuidString, privacy: .public) reason=own-outgoing")
+                    AlarmScheduleLog.append("command \(command.id.uuidString) skipped own-outgoing")
                     applied.append(command.id)
                     continue
                 }
@@ -1002,6 +1004,7 @@ final class AppModel {
                     alreadyOnPhone: alreadyOnPhone
                 ) {
                     remoteLog.error("skip command \(command.id.uuidString, privacy: .public) reason=paused alarm \(command.alarm?.id.uuidString ?? command.alarmID?.uuidString ?? "-", privacy: .public)")
+                    AlarmScheduleLog.append("command \(command.id.uuidString) skipped paused")
                     // A "wake now" must not fire after the pause ends. A scheduled alarm waits.
                     if command.action == .triggerNow {
                         applied.append(command.id)
@@ -1050,8 +1053,10 @@ final class AppModel {
                         try RemoteCommandApplier.apply(command: command, grant: updated, library: &library)
                         acknowledged.append(command.id)
                         remoteLog.error("apply command \(command.id.uuidString, privacy: .public) alarm \(alarmID?.uuidString ?? "-", privacy: .public) onPhone \(onPhone ? "yes" : "no", privacy: .public) fire \(fire, privacy: .public)")
+                        AlarmScheduleLog.append("command \(command.id.uuidString) applied alarm \(alarmID?.uuidString ?? "-")")
                     } catch {
                         remoteLog.error("reject command \(command.id.uuidString, privacy: .public) \(String(describing: error), privacy: .public)")
+                        AlarmScheduleLog.append("command \(command.id.uuidString) rejected \(String(describing: error))")
                         // A rejected command is still remembered so it is not applied again.
                     }
                 }
@@ -1062,8 +1067,10 @@ final class AppModel {
                     try await cloudKit.acknowledge(acknowledged, on: updated, asOwner: asOwner)
                     let ackedIDs = acknowledged.map(\.uuidString).joined(separator: ",")
                     remoteLog.error("ack \(ackedIDs, privacy: .public) grant \(updated.id.uuidString, privacy: .public)")
+                    AlarmScheduleLog.append("commands acknowledged \(ackedIDs) on \(updated.id.uuidString)")
                 } catch {
                     remoteLog.error("ack failed grant \(updated.id.uuidString, privacy: .public) \(error.localizedDescription, privacy: .public)")
+                    AlarmScheduleLog.append("commands acknowledge failed on \(updated.id.uuidString): \(error.localizedDescription)")
                     let retry = Set(acknowledged)
                     applied.removeAll { id in
                         guard retry.contains(id) else { return false }
@@ -1115,6 +1122,8 @@ final class AppModel {
         await syncPersonalCloud()
         await reschedule(requestAccess: false)
         await flushPendingCommands()
+        await createMissingReturnShares()
+        await publishMissingReturnLinks()
         await cloudKit.ensureDatabaseSubscriptions()
         await acceptReturnInvitesIfNeeded()
         RemoteRefresh.schedule()
@@ -1164,7 +1173,11 @@ final class AppModel {
 
     private func createMissingReturnShares() async {
         for grant in snapshot.permissions.grants where grant.state != .revoked {
-            try? await createReturnShareIfNeeded(for: grant)
+            do {
+                try await createReturnShareIfNeeded(for: grant)
+            } catch {
+                AlarmScheduleLog.append("return share failed for \(grant.id.uuidString): \(error.localizedDescription)")
+            }
         }
     }
 
@@ -2183,8 +2196,13 @@ final class AppModel {
         guard MutualInvite.shouldCreateReturnShare(accepted: grant, profileID: snapshot.profile.id, existing: existing) else {
             return
         }
-        guard let me = await identityForSharing() else { return }
+        guard let me = await identityForSharing() else {
+            AlarmScheduleLog.append("return share skipped for \(grant.id.uuidString): no name")
+            return
+        }
+        let previousStatus = shareStatus
         shareStatus = String(localized: "sharing.linking")
+        defer { shareStatus = ShareLinkingStatus.afterStep(previous: previousStatus) }
         var draft = ShareGrant(
             id: UUID(),
             inviteCode: "",
@@ -2202,11 +2220,16 @@ final class AppModel {
         draft.reciprocalForGrantID = grant.id
         let (shared, _) = try await cloudKit.createShare(for: draft)
         update { $0.permissions.replace(shared) }
-        guard let url = InviteLinkPolicy.url(from: shared.inviteCode) else { return }
+        AlarmScheduleLog.append("return share created \(shared.id.uuidString) for \(grant.id.uuidString)")
+        guard let url = InviteLinkPolicy.url(from: shared.inviteCode) else {
+            AlarmScheduleLog.append("return share \(shared.id.uuidString) has no url")
+            return
+        }
         try await cloudKit.publishReturnInvite(url, on: grant)
         var published = grant
         published.returnInviteURL = url.absoluteString
         update { $0.permissions.replace(published) }
+        AlarmScheduleLog.append("return url published on \(grant.id.uuidString)")
     }
 
     private func publishMissingReturnLinks() async {
@@ -2222,8 +2245,10 @@ final class AppModel {
                 original.returnInviteURL = url.absoluteString
                 unreachableGrantIDs.remove(original.id)
                 update { $0.permissions.replace(original) }
+                AlarmScheduleLog.append("return url published on \(original.id.uuidString)")
             } catch {
                 unreachableGrantIDs.insert(original.id)
+                AlarmScheduleLog.append("return url publish failed on \(original.id.uuidString): \(error.localizedDescription)")
             }
         }
     }
@@ -2245,8 +2270,9 @@ final class AppModel {
             }
             update { $0.permissions.replace(grant) }
             grantsToSeal.insert(grant.id)
+            AlarmScheduleLog.append("return url accepted \(grant.id.uuidString)")
         } catch {
-            // The contact stays on the waiting note until the return share can be accepted.
+            AlarmScheduleLog.append("return url accept failed: \(error.localizedDescription)")
         }
     }
 

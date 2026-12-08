@@ -330,6 +330,13 @@ enum PersonName {
     }
 }
 
+enum ShareLinkingStatus {
+    /// "Connecting both ways" is only shown while that step runs. Success and failure both put the previous line back.
+    static func afterStep(previous: String?) -> String? {
+        previous
+    }
+}
+
 enum HandshakeAction: Equatable {
     /// Invitee creates the share in their own zone so the inviter can ring them.
     case createReturnShare(acceptedID: UUID)
