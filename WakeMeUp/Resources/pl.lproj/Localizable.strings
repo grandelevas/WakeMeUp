@@ -224,6 +224,7 @@
 "sharing.paused" = "Współpraca wstrzymana";
 "sharing.wakeNow.soon" = "Budzik zadzwoni za około 2 minuty.";
 "sharing.voice.skipped" = "Alarm został wysłany bez wiadomości głosowej.";
+"sharing.sound.skipped" = "Alarm został wysłany bez Twojego dzwonka.";
 "sharing.reachError" = "Nie udało się połączyć z telefonem tej osoby.";
 "sharing.connection.waiting" = "Czekam, aż telefon tej osoby dokończy połączenie. Obudź teraz i Ustaw alarm włączą się potem.";
 "sharing.connection.connecting" = "Łączenie…";

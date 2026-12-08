@@ -110,6 +110,23 @@ enum VoiceFileCheck {
     }
 }
 
+enum SharedToneFiles {
+    /// Copies the sender's ringtone into Library/Sounds as `{soundID}.caf`, the name AlarmKit plays.
+    static func install(from source: URL, soundID: String, displayName: String) throws -> CustomSound {
+        let directory = try SoundFiles.librarySoundsDirectory()
+        let filename = "\(soundID).caf"
+        let destination = directory.appendingPathComponent(filename)
+        if source.standardizedFileURL.path != destination.standardizedFileURL.path {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: source, to: destination)
+        }
+        guard VoiceFileCheck.byteCount(at: destination) > 0 else { throw VoiceFileError.empty }
+        return SharedAlarmTone.received(soundID: soundID, displayName: displayName, filename: filename)
+    }
+}
+
 enum VoiceFiles {
     static func relativeFilename(soundID: String) -> String {
         "\(stem(soundID)).\(VoiceRecordingFormat.fileExtension)"

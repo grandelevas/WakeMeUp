@@ -2,6 +2,34 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-11",
+      "changes": {
+        "en": {
+          "highlights": [
+            "An alarm you send can ring with your own imported ringtone on your friend's phone."
+          ],
+          "features": [
+            "Diagnostics records whether that ringtone was uploaded and whether the other phone saved it."
+          ],
+          "fixes": [
+            "If the ringtone cannot be sent, the alarm still arrives and uses the standard sound."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Alarm, który wysyłasz, może dzwonić Twoim własnym dzwonkiem na telefonie znajomego."
+          ],
+          "features": [
+            "Diagnostyka zapisuje, czy dzwonek został wysłany i czy drugi telefon go zapisał."
+          ],
+          "fixes": [
+            "Gdy dzwonka nie da się wysłać, alarm i tak dociera i gra standardowym dźwiękiem."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-10",
       "changes": {
         "en": {
