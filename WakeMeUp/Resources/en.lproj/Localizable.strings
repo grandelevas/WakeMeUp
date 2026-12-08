@@ -224,6 +224,7 @@
 "sharing.paused" = "Collaboration paused";
 "sharing.wakeNow.soon" = "Alarm will ring in about 2 minutes.";
 "sharing.voice.skipped" = "The alarm was sent without the voice message.";
+"sharing.sound.skipped" = "The alarm was sent without your ringtone.";
 "sharing.reachError" = "Could not reach their phone.";
 "sharing.connection.waiting" = "Waiting for their phone to finish connecting. Wake and Set alarm turn on after that.";
 "sharing.connection.connecting" = "Connecting…";
