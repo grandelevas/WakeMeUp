@@ -93,8 +93,7 @@ struct SharingView: View {
                 SendRingtoneSheet(
                     people: ringtonePeople,
                     groups: ringtoneGroups,
-                    bundled: SoundCatalog.bundled,
-                    custom: model.customSounds.filter { !SoundLibraryEdit.isVoiceRecording($0.id) }
+                    custom: SharedRingtone.soundsToSend(model.customSounds)
                 ) { soundID, grantIDs in
                     sendingRingtone = false
                     Task { await model.sendRingtone(soundID: soundID, to: grantIDs) }
@@ -672,7 +671,6 @@ struct ContactActionTile: View {
 private struct SendRingtoneSheet: View {
     let people: [RingtoneSendRoster.Person]
     let groups: [RingtoneSendRoster.Group]
-    let bundled: [BundledSound]
     let custom: [CustomSound]
     var onSend: (String, [UUID]) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -684,22 +682,17 @@ private struct SendRingtoneSheet: View {
         NavigationStack {
             if let grantIDs {
                 Form {
-                    Section {
-                        Text("sharing.ringtone.help")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Section("sound.bundled") {
-                        ForEach(bundled) { sound in
-                            Button {
-                                onSend(sound.id, grantIDs)
-                                dismiss()
-                            } label: {
-                                Text(LocalizedStringKey(sound.localizationKey))
-                            }
+                    if custom.isEmpty {
+                        Section {
+                            Text("sharing.ringtone.none")
+                                .foregroundStyle(.secondary)
                         }
-                    }
-                    if !custom.isEmpty {
+                    } else {
+                        Section {
+                            Text("sharing.ringtone.help")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                         Section("sound.mine") {
                             ForEach(custom) { sound in
                                 Button(sound.displayName) {

@@ -1025,9 +1025,13 @@ struct SharedRingtoneOffer: Codable, Equatable, Identifiable {
 
 enum SharedRingtone {
     static func isShareable(_ soundID: String, customSounds: [CustomSound]) -> Bool {
-        if SoundLibraryEdit.isVoiceRecording(soundID) { return false }
-        if SoundCatalog.isBundled(soundID) { return true }
+        if SoundLibraryEdit.isVoiceRecording(soundID) || SoundCatalog.isBundled(soundID) { return false }
         return customSounds.contains { $0.id == soundID }
+    }
+
+    /// Imported ringtones this phone can offer. Built-in tones are already on every phone.
+    static func soundsToSend(_ customSounds: [CustomSound]) -> [CustomSound] {
+        customSounds.filter { isShareable($0.id, customSounds: customSounds) }
     }
 
     static func uploadRecordName(soundID: String, customSounds: [CustomSound]) -> String? {
