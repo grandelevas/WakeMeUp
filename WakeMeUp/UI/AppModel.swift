@@ -1434,14 +1434,15 @@ final class AppModel {
         return true
     }
 
-    func sendRingtone(soundID: String, grantID: UUID) async {
-        guard store.canPersist else { return }
-        guard SharedRingtone.isShareable(soundID, customSounds: snapshot.customSounds) else { return }
-        guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
+    @discardableResult
+    func sendRingtone(soundID: String, grantID: UUID, announce: Bool = true) async -> Bool {
+        guard store.canPersist else { return false }
+        guard SharedRingtone.isShareable(soundID, customSounds: snapshot.customSounds) else { return false }
+        guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return false }
         let writingAsOwner = grant.owner.id == snapshot.profile.id
-        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return }
+        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return false }
         if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
-            return
+            return false
         }
         let displayName = SharedRingtone.displayName(soundID: soundID, customSounds: snapshot.customSounds) { key in
             Bundle.main.localizedString(forKey: key, value: key, table: nil)
@@ -1450,14 +1451,14 @@ final class AppModel {
         if let uploadName = SharedRingtone.uploadRecordName(soundID: soundID, customSounds: snapshot.customSounds) {
             let filename = SharedAlarmTone.ringingFilename(soundID: uploadName, customSounds: snapshot.customSounds) ?? "\(uploadName).caf"
             guard let directory = try? SoundFiles.librarySoundsDirectory() else {
-                report(summary: String(localized: "sharing.ringtone.sendFailed"))
-                return
+                if announce { report(summary: String(localized: "sharing.ringtone.sendFailed")) }
+                return false
             }
             let url = directory.appendingPathComponent(filename)
             guard FileManager.default.fileExists(atPath: url.path) else {
                 AlarmScheduleLog.append("ringtone share upload \(uploadName) \(filename) missing")
-                report(summary: String(localized: "sharing.ringtone.sendFailed"))
-                return
+                if announce { report(summary: String(localized: "sharing.ringtone.sendFailed")) }
+                return false
             }
             do {
                 try await cloudKit.saveVoice(file: url, recordName: uploadName, grant: grant, asOwner: writingAsOwner)
@@ -1465,11 +1466,13 @@ final class AppModel {
                 AlarmScheduleLog.append("ringtone share upload \(uploadName) \(filename) ok")
             } catch {
                 AlarmScheduleLog.append("ringtone share upload \(uploadName) failed: \(error.localizedDescription)")
-                report(
-                    summary: String(localized: "sharing.ringtone.sendFailed"),
-                    detail: CloudKitErrorText.userFacingDetail(for: error) ?? ""
-                )
-                return
+                if announce {
+                    report(
+                        summary: String(localized: "sharing.ringtone.sendFailed"),
+                        detail: CloudKitErrorText.userFacingDetail(for: error) ?? ""
+                    )
+                }
+                return false
             }
         }
         let senderName = PersonName.nonempty(snapshot.profile.displayName) ?? ""
@@ -1493,12 +1496,34 @@ final class AppModel {
                 _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: recipientID)
             }
             try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
-            statusNoticeTitle = String(localized: "sharing.sendRingtone")
-            statusNotice = String(localized: "sharing.ringtone.sent")
+            if announce {
+                statusNoticeTitle = String(localized: "sharing.sendRingtone")
+                statusNotice = String(localized: "sharing.ringtone.sent")
+            }
             AlarmScheduleLog.append("ringtone share sent \(soundID) to \(recipientID.uuidString)")
+            return true
         } catch {
             unreachableGrantIDs.insert(grantID)
-            reportCloud(error)
+            if announce { reportCloud(error) }
+            return false
+        }
+    }
+
+    /// Sends one ringtone to each grant. A group is several grants. One notice covers the whole send.
+    func sendRingtone(soundID: String, to grantIDs: [UUID]) async {
+        var seen = Set<UUID>()
+        let ids = grantIDs.filter { seen.insert($0).inserted }
+        var sent = 0
+        for id in ids {
+            if await sendRingtone(soundID: soundID, grantID: id, announce: false) {
+                sent += 1
+            }
+        }
+        if sent == 0 {
+            report(summary: String(localized: "sharing.ringtone.sendFailed"))
+        } else {
+            statusNoticeTitle = String(localized: "sharing.sendRingtone")
+            statusNotice = String(localized: "sharing.ringtone.sent")
         }
     }
 

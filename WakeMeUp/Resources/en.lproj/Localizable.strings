@@ -227,6 +227,12 @@
 "sharing.voice.skipped" = "The alarm was sent without the voice message.";
 "sharing.sound.skipped" = "The alarm was sent without your ringtone.";
 "sharing.sendRingtone" = "Send ringtone";
+"sharing.ringtone.who" = "Who should get it?";
+"sharing.ringtone.whoHelp" = "Choose one person or one group.";
+"sharing.ringtone.people" = "People";
+"sharing.ringtone.groups" = "Groups";
+"sharing.ringtone.nobody" = "No one is connected yet.";
+"sharing.ringtone.back" = "Back";
 "sharing.ringtone.title" = "Send a ringtone";
 "sharing.ringtone.help" = "They can download it and use it for their alarms.";
 "sharing.ringtone.incoming" = "Ringtones for you";
