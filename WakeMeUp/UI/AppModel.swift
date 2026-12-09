@@ -196,8 +196,9 @@ final class AppModel {
                 snapshot = library
                 restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: library, demo: false)
             case .missing:
-                snapshot = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
-                restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: snapshot, demo: false)
+                let empty = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
+                snapshot = empty
+                restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: empty, demo: false)
             case .unreadable:
                 snapshot = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
                 restoringFromICloud = false
