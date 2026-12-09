@@ -235,6 +235,7 @@
 "sharing.ringtone.nobody" = "No one is connected yet.";
 "sharing.ringtone.back" = "Back";
 "sharing.ringtone.title" = "Send a ringtone";
+"sharing.ringtone.none" = "You have no own ringtones to send.";
 "sharing.ringtone.help" = "They can download it and use it for their alarms.";
 "sharing.ringtone.incoming" = "Ringtones for you";
 "sharing.ringtone.download" = "Download";

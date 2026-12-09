@@ -235,6 +235,7 @@
 "sharing.ringtone.nobody" = "Nie ma jeszcze osoby, której można wysłać dzwonek.";
 "sharing.ringtone.back" = "Wstecz";
 "sharing.ringtone.title" = "Wyślij dzwonek";
+"sharing.ringtone.none" = "Nie masz własnych dzwonków do wysłania.";
 "sharing.ringtone.help" = "Ta osoba może go pobrać i użyć w swoich alarmach.";
 "sharing.ringtone.incoming" = "Dzwonki dla Ciebie";
 "sharing.ringtone.download" = "Pobierz";

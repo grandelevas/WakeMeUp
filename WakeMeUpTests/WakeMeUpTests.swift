@@ -4668,9 +4668,12 @@ final class RingtoneLibraryTests: XCTestCase {
 
         let toneID = UUID().uuidString
         let tone = CustomSound(id: toneID, displayName: "Budzik1", filename: "\(toneID).caf")
-        XCTAssertTrue(SharedRingtone.isShareable("classic", customSounds: []))
+        let voice = CustomSound(id: "voice-1", displayName: "Hi", filename: "voice-1.m4a")
+        XCTAssertFalse(SharedRingtone.isShareable("classic", customSounds: []))
         XCTAssertTrue(SharedRingtone.isShareable(toneID, customSounds: [tone]))
-        XCTAssertFalse(SharedRingtone.isShareable("voice-1", customSounds: [CustomSound(id: "voice-1", displayName: "Hi", filename: "voice-1.m4a")]))
+        XCTAssertFalse(SharedRingtone.isShareable("voice-1", customSounds: [voice]))
+        XCTAssertEqual(SharedRingtone.soundsToSend([tone, voice]).map(\.id), [toneID])
+        XCTAssertTrue(SharedRingtone.soundsToSend([]).isEmpty)
         XCTAssertNil(SharedRingtone.uploadRecordName(soundID: "classic", customSounds: []))
         XCTAssertEqual(SharedRingtone.uploadRecordName(soundID: toneID, customSounds: [tone]), toneID)
 
