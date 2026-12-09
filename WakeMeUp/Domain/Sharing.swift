@@ -276,6 +276,65 @@ enum ContactActionPolicy {
     }
 }
 
+/// Who can receive a ringtone from the Współpraca screen. One row is one person, or one friend group.
+enum RingtoneSendRoster {
+    struct Person: Equatable, Identifiable {
+        var id: String
+        var name: String
+        var grantID: UUID
+    }
+
+    struct Group: Equatable, Identifiable {
+        var id: UUID
+        var name: String
+        var grantIDs: [UUID]
+    }
+
+    static func people(
+        contacts: [SharingContact],
+        grants: [ShareGrant],
+        profileID: UUID,
+        unreachableGrantIDs: Set<UUID>
+    ) -> [Person] {
+        contacts.compactMap { contact in
+            let paused = CollaborationPause.isPaused(contact: contact, profileID: profileID, grants: grants)
+            guard ContactActionPolicy.block(
+                contact: contact,
+                grants: grants,
+                paused: paused,
+                unreachableGrantIDs: unreachableGrantIDs
+            ) == nil,
+                  let grantID = ContactActionPolicy.route(for: contact, grants: grants)?.grantID else { return nil }
+            return Person(id: contact.id, name: contact.name, grantID: grantID)
+        }
+    }
+
+    static func groups(
+        groups: [FriendGroup],
+        contacts: [SharingContact],
+        grants: [ShareGrant],
+        profileID: UUID,
+        unreachableGrantIDs: Set<UUID>
+    ) -> [Group] {
+        let reachable = Dictionary(uniqueKeysWithValues: people(
+            contacts: contacts,
+            grants: grants,
+            profileID: profileID,
+            unreachableGrantIDs: unreachableGrantIDs
+        ).map { ($0.id, $0) })
+        return groups.compactMap { group in
+            var seen = Set<UUID>()
+            let grantIDs = group.memberIDs.compactMap { member -> UUID? in
+                guard let contact = contacts.first(where: { $0.memberID == member }),
+                      let person = reachable[contact.id] else { return nil }
+                return seen.insert(person.grantID).inserted ? person.grantID : nil
+            }
+            guard !grantIDs.isEmpty else { return nil }
+            return Group(id: group.id, name: group.name, grantIDs: grantIDs)
+        }
+    }
+}
+
 enum PersonName {
     static func nonempty(_ value: String?) -> String? {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

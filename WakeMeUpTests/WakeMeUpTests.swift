@@ -4994,3 +4994,69 @@ final class SentAlarmEditDeliveryTests: XCTestCase {
         )
     }
 }
+
+final class RingtoneSendRosterTests: XCTestCase {
+    func testAPersonOrAGroupCanBeChosenAndAPausedPersonIsLeftOut() {
+        let me = UUID()
+        let ola = UUID()
+        let jan = UUID()
+        let paused = UUID()
+        let olaGrant = grant(owner: me, grantee: ola)
+        let janGrant = grant(owner: me, grantee: jan)
+        var pausedGrant = grant(owner: me, grantee: paused)
+        pausedGrant.collaborationPauses = [CollaborationPauseMark(by: me, paused: true, at: .now)]
+        let grants = [olaGrant, janGrant, pausedGrant]
+        let contacts = [
+            contact(name: "Ola", member: ola, hosted: olaGrant.id),
+            contact(name: "Jan", member: jan, hosted: janGrant.id),
+            contact(name: "Ada", member: paused, hosted: pausedGrant.id),
+            contact(name: "New", member: UUID(), hosted: nil, pending: true),
+        ]
+        let people = RingtoneSendRoster.people(
+            contacts: contacts,
+            grants: grants,
+            profileID: me,
+            unreachableGrantIDs: [janGrant.id]
+        )
+        XCTAssertEqual(people.map(\.name), ["Ola"])
+        XCTAssertEqual(people.map(\.grantID), [olaGrant.id])
+
+        let morning = FriendGroup(id: UUID(), name: "Rano", memberIDs: [ola, jan, paused])
+        let empty = FriendGroup(id: UUID(), name: "Pusto", memberIDs: [paused])
+        let groups = RingtoneSendRoster.groups(
+            groups: [morning, empty],
+            contacts: contacts,
+            grants: grants,
+            profileID: me,
+            unreachableGrantIDs: [janGrant.id]
+        )
+        XCTAssertEqual(groups.map(\.name), ["Rano"])
+        XCTAssertEqual(groups.first?.grantIDs, [olaGrant.id])
+    }
+
+    private func grant(owner: UUID, grantee: UUID) -> ShareGrant {
+        ShareGrant(
+            id: UUID(),
+            inviteCode: "code",
+            secret: "secret",
+            owner: Participant(id: owner, displayName: "Me"),
+            grantee: Participant(id: grantee, displayName: "Friend"),
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "owner"
+        )
+    }
+
+    private func contact(name: String, member: UUID, hosted: UUID?, pending: Bool = false) -> SharingContact {
+        SharingContact(
+            id: member.uuidString,
+            name: name,
+            memberID: member,
+            wakeGrantID: nil,
+            hostedGrantID: hosted,
+            isPending: pending
+        )
+    }
+}

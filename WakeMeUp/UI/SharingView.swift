@@ -14,7 +14,7 @@ struct SharingView: View {
     @State private var expandedContactID: String?
     @State private var contactPendingDelete: SharingContact?
     @State private var groupingMemberID: UUID?
-    @State private var ringtoneGrantID: UUID?
+    @State private var sendingRingtone = false
 
     var body: some View {
         NavigationStack {
@@ -37,6 +37,9 @@ struct SharingView: View {
                 }
                 if !model.soundOffers.isEmpty {
                     ringtoneOfferSection
+                }
+                if !model.showsSimulatedPreview {
+                    sendRingtoneSection
                 }
                 contactSection
             }
@@ -86,15 +89,15 @@ struct SharingView: View {
                 Task { await model.commitOwnName() }
             }) { ownNameSheet }
             .sheet(isPresented: renamePresented) { renameSheet }
-            .sheet(isPresented: ringtonePresented) {
-                RingtoneShareSheet(
+            .sheet(isPresented: $sendingRingtone) {
+                SendRingtoneSheet(
+                    people: ringtonePeople,
+                    groups: ringtoneGroups,
                     bundled: SoundCatalog.bundled,
                     custom: model.customSounds.filter { !SoundLibraryEdit.isVoiceRecording($0.id) }
-                ) { soundID in
-                    guard let ringtoneGrantID else { return }
-                    let grantID = ringtoneGrantID
-                    self.ringtoneGrantID = nil
-                    Task { await model.sendRingtone(soundID: soundID, grantID: grantID) }
+                ) { soundID, grantIDs in
+                    sendingRingtone = false
+                    Task { await model.sendRingtone(soundID: soundID, to: grantIDs) }
                 }
             }
             .sheet(isPresented: voicePresented) {
@@ -112,8 +115,34 @@ struct SharingView: View {
         .accessibilityIdentifier("sharing-screen")
     }
 
-    private var ringtonePresented: Binding<Bool> {
-        Binding(get: { ringtoneGrantID != nil }, set: { if !$0 { ringtoneGrantID = nil } })
+    private var sendRingtoneSection: some View {
+        Section {
+            Button {
+                sendingRingtone = true
+            } label: {
+                Label("sharing.sendRingtone", systemImage: "music.note")
+            }
+            .accessibilityIdentifier("sharing-send-ringtone")
+        }
+    }
+
+    private var ringtonePeople: [RingtoneSendRoster.Person] {
+        RingtoneSendRoster.people(
+            contacts: contacts,
+            grants: model.grants,
+            profileID: model.profile.id,
+            unreachableGrantIDs: model.unreachableGrantIDs
+        )
+    }
+
+    private var ringtoneGroups: [RingtoneSendRoster.Group] {
+        RingtoneSendRoster.groups(
+            groups: model.snapshot.friendGroups,
+            contacts: contacts,
+            grants: model.grants,
+            profileID: model.profile.id,
+            unreachableGrantIDs: model.unreachableGrantIDs
+        )
     }
 
     private var ringtoneOfferSection: some View {
@@ -459,18 +488,6 @@ struct SharingView: View {
                                 groupingMemberID = memberID
                             }
                         }
-                        Button {
-                            if let block {
-                                presentBlock(block, contact: contact, pauseText: pauseText)
-                                return
-                            }
-                            guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
-                            ringtoneGrantID = id
-                        } label: {
-                            Label("sharing.sendRingtone", systemImage: "music.note")
-                        }
-                        .disabled(block != nil)
-                        .accessibilityIdentifier("sharing-send-ringtone")
                         if let block {
                             Text(block == .paused ? (pauseText ?? "") : ContactActionPolicy.message(block, name: contact.name))
                                 .font(.caption)
@@ -652,46 +669,86 @@ struct ContactActionTile: View {
     }
 }
 
-private struct RingtoneShareSheet: View {
+private struct SendRingtoneSheet: View {
+    let people: [RingtoneSendRoster.Person]
+    let groups: [RingtoneSendRoster.Group]
     let bundled: [BundledSound]
     let custom: [CustomSound]
-    var onSend: (String) -> Void
+    var onSend: (String, [UUID]) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var grantIDs: [UUID]?
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Text("sharing.ringtone.help")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section("sound.bundled") {
-                    ForEach(bundled) { sound in
-                        Button {
-                            onSend(sound.id)
-                            dismiss()
-                        } label: {
-                            Text(LocalizedStringKey(sound.localizationKey))
+            if let grantIDs {
+                Form {
+                    Section {
+                        Text("sharing.ringtone.help")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    Section("sound.bundled") {
+                        ForEach(bundled) { sound in
+                            Button {
+                                onSend(sound.id, grantIDs)
+                                dismiss()
+                            } label: {
+                                Text(LocalizedStringKey(sound.localizationKey))
+                            }
                         }
                     }
-                }
-                if !custom.isEmpty {
-                    Section("sound.mine") {
-                        ForEach(custom) { sound in
-                            Button(sound.displayName) {
-                                onSend(sound.id)
-                                dismiss()
+                    if !custom.isEmpty {
+                        Section("sound.mine") {
+                            ForEach(custom) { sound in
+                                Button(sound.displayName) {
+                                    onSend(sound.id, grantIDs)
+                                    dismiss()
+                                }
                             }
                         }
                     }
                 }
-            }
-            .navigationTitle("sharing.ringtone.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("sharing.cancel") { dismiss() }
+                .navigationTitle("sharing.ringtone.title")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("sharing.ringtone.back") { self.grantIDs = nil }
+                    }
+                }
+            } else {
+                Form {
+                    Section {
+                        Text("sharing.ringtone.whoHelp")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    if people.isEmpty && groups.isEmpty {
+                        Section {
+                            Text("sharing.ringtone.nobody")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if !people.isEmpty {
+                        Section("sharing.ringtone.people") {
+                            ForEach(people) { person in
+                                Button(person.name) { grantIDs = [person.grantID] }
+                            }
+                        }
+                    }
+                    if !groups.isEmpty {
+                        Section("sharing.ringtone.groups") {
+                            ForEach(groups) { group in
+                                Button(group.name) { grantIDs = group.grantIDs }
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("sharing.ringtone.who")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("sharing.cancel") { dismiss() }
+                    }
                 }
             }
         }

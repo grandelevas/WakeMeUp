@@ -227,6 +227,12 @@
 "sharing.voice.skipped" = "Alarm został wysłany bez wiadomości głosowej.";
 "sharing.sound.skipped" = "Alarm został wysłany bez Twojego dzwonka.";
 "sharing.sendRingtone" = "Wyślij dzwonek";
+"sharing.ringtone.who" = "Komu wysłać?";
+"sharing.ringtone.whoHelp" = "Wybierz jedną osobę albo jedną grupę.";
+"sharing.ringtone.people" = "Osoby";
+"sharing.ringtone.groups" = "Grupy";
+"sharing.ringtone.nobody" = "Nie ma jeszcze osoby, której można wysłać dzwonek.";
+"sharing.ringtone.back" = "Wstecz";
 "sharing.ringtone.title" = "Wyślij dzwonek";
 "sharing.ringtone.help" = "Ta osoba może go pobrać i użyć w swoich alarmach.";
 "sharing.ringtone.incoming" = "Dzwonki dla Ciebie";
