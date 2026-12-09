@@ -4385,15 +4385,93 @@ final class RingtoneLibraryTests: XCTestCase {
             "classic.wav",
             "notes.txt"
         ]
-        let found = OrphanRingtoneRecovery.sounds(
+        let plan = OrphanRingtoneRecovery.plan(
             filenames: names,
             existing: [CustomSound(id: kept, displayName: "Kept", filename: "\(kept).caf")],
             deletedIDs: [deleted],
             recoveredName: "Recovered ringtone"
         )
-        XCTAssertEqual(found.map(\.id), [orphan])
-        XCTAssertEqual(found.first?.displayName, "Recovered ringtone")
-        XCTAssertEqual(found.first?.filename, "\(orphan).caf")
+        let added: [CustomSound] = plan.actions.compactMap { action in
+            if case .add(let sound) = action { return sound }
+            return nil
+        }
+        XCTAssertEqual(added.map(\.id), [orphan])
+        XCTAssertEqual(added.first?.displayName, "Recovered ringtone")
+        XCTAssertEqual(added.first?.filename, "\(orphan).caf")
+        XCTAssertTrue(plan.notes.contains { $0.filename == "\(voice).caf" && $0.reason == "voice recording" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == spoken && $0.reason == "spoken-time file" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == "\(deleted).caf" && $0.reason == "deleted" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == "bounded-\(orphan).caf" && $0.reason == "bounded copy; original ringtone is already on this phone" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == "dawn.caf" && $0.reason == "bundled sound" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == "classic.wav" && $0.reason == "not a ringtone file" })
+    }
+
+    func testANamedRingtoneFileAndABoundedCopyWithoutItsOriginalComeBack() throws {
+        let missing = UUID().uuidString
+        let deleted = UUID().uuidString
+        let plan = OrphanRingtoneRecovery.plan(
+            filenames: [
+                "Budzik1.caf",
+                "bounded-\(missing).caf",
+                "bounded-\(deleted).caf",
+                "bounded-classic.caf"
+            ],
+            existing: [],
+            deletedIDs: [deleted],
+            recoveredName: "Recovered ringtone"
+        )
+        let added = plan.actions.compactMap { action -> CustomSound? in
+            if case .add(let sound) = action { return sound }
+            return nil
+        }
+        XCTAssertEqual(added.map(\.displayName), ["Budzik1"])
+        XCTAssertEqual(added.first?.filename, "Budzik1.caf")
+        guard let rebuild = plan.actions.first(where: {
+            if case .rebuild = $0 { return true }
+            return false
+        }), case .rebuild(let sound, let bounded) = rebuild else {
+            return XCTFail("Expected a rebuild from the bounded copy")
+        }
+        XCTAssertEqual(sound.id, missing)
+        XCTAssertEqual(sound.filename, "\(missing).caf")
+        XCTAssertEqual(bounded, "bounded-\(missing).caf")
+        XCTAssertEqual(plan.actions.filter {
+            if case .rebuild = $0 { return true }
+            return false
+        }.count, 1)
+        XCTAssertTrue(plan.notes.contains { $0.filename == "bounded-\(deleted).caf" && $0.reason == "deleted" })
+        XCTAssertTrue(plan.notes.contains { $0.filename == "bounded-classic.caf" && $0.reason == "bounded copy of a bundled sound" })
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("bounded-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appendingPathComponent("bounded-\(missing).caf")
+        let sibling = directory.appendingPathComponent("spoken-keep.caf")
+        let tone: [Int16] = [1000, -1000, 500, -500]
+        try CAFLinearPCM.write(tone: tone, toneFrames: tone.count, silenceFrames: 4, sampleRate: 16_000, to: source)
+        try Data("keep".utf8).write(to: sibling)
+        let destination = directory.appendingPathComponent("\(missing).caf")
+        XCTAssertTrue(try BoundedToneExtract.extractAudibleHead(from: source, to: destination))
+        XCTAssertGreaterThan(VoiceFileCheck.byteCount(at: destination), 0)
+        XCTAssertGreaterThan(VoiceFileCheck.byteCount(at: source), 0)
+        XCTAssertEqual(try String(contentsOf: sibling), "keep")
+        XCTAssertFalse(try BoundedToneExtract.extractAudibleHead(from: source, to: destination))
+
+        let report = SoundLibraryReport.text(
+            files: [("Budzik1.caf", 1200), ("bounded-\(missing).caf", 28_000_000)],
+            notes: plan.notes,
+            sounds: [CustomSound(id: "voice-1", displayName: "Wiadomość głosowa", filename: "voice-1.m4a")],
+            deletedIDs: [deleted],
+            defaultSoundID: missing,
+            recoveryActions: ["rebuilt \(missing).caf from bounded-\(missing).caf as Recovered ringtone"]
+        )
+        XCTAssertTrue(report.contains("default sound: \(missing)"))
+        XCTAssertTrue(report.contains("id voice-1 | Wiadomość głosowa | voice-1.m4a"))
+        XCTAssertTrue(report.contains("deleted sound ids: \(deleted)"))
+        XCTAssertTrue(report.contains("Budzik1.caf 1200 bytes"))
+        XCTAssertTrue(report.contains("imported ringtone, not in the list"))
+        XCTAssertTrue(report.contains("original ringtone file is missing"))
+        XCTAssertTrue(report.contains("rebuilt \(missing).caf"))
     }
 
     func testPersonalBackupKeepsLocalRingtonesAndRestoresMissingOnes() throws {

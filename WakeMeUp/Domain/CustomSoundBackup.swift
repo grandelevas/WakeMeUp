@@ -76,36 +76,191 @@ enum CustomSoundLibrary {
     }
 }
 
-/// Imported alarm tones are `{UUID}.caf` in Library/Sounds.
-/// Voice messages (`voice-…`), spoken-time files (`spoken-…`), AlarmKit's long `bounded-…` files,
-/// and bundled catalog names are left alone. A tone the person deleted stays deleted.
+/// Imported alarm tones are `{UUID}.caf` in Library/Sounds. AlarmKit also keeps
+/// `bounded-{UUID}.caf`, which is that tone for 60 seconds and then silence.
+/// Voice messages, spoken-time mixes, and bundled catalog sounds are not ringtones.
+/// A tone the person deleted stays deleted.
 enum OrphanRingtoneRecovery {
-    static func sounds(
+    struct Plan: Equatable {
+        var actions: [Action]
+        /// One line per file, in filename order. This is what Diagnostyka prints.
+        var notes: [Note]
+    }
+
+    struct Note: Equatable {
+        var filename: String
+        var reason: String
+    }
+
+    enum Action: Equatable {
+        /// The file itself is the ringtone.
+        case add(CustomSound)
+        /// The original `{id}.caf` is gone. Rebuild it from the audible head of the bounded copy.
+        case rebuild(sound: CustomSound, boundedFilename: String)
+    }
+
+    static func plan(
         filenames: [String],
         existing: [CustomSound],
         deletedIDs: [String],
         recoveredName: String
-    ) -> [CustomSound] {
+    ) -> Plan {
+        let present = Set(filenames)
         var used = Set(existing.map(\.filename))
         for sound in existing {
             used.insert(VoiceFiles.ringingFilename(stored: sound.filename))
         }
-        let bundled = Set(SoundCatalog.bundled.map { "\($0.id).\($0.fileExtension)" })
-        let deleted = Set(deletedIDs.map { $0.lowercased() })
         let knownIDs = Set(existing.map { $0.id.lowercased() })
-        let name = recoveredName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayName = name.isEmpty ? "Ringtone" : name
-        var found: [CustomSound] = []
+        let deleted = Set(deletedIDs.map { $0.lowercased() })
+        let bundledNames = Set(SoundCatalog.bundled.map { "\($0.id).\($0.fileExtension)" })
+        let neutral = recoveredName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = neutral.isEmpty ? "Ringtone" : neutral
+        var actions: [Action] = []
+        var notes: [Note] = []
         for filename in filenames.sorted() {
-            guard !used.contains(filename), !bundled.contains(filename) else { continue }
-            guard filename.lowercased().hasSuffix(".caf") else { continue }
             let stem = (filename as NSString).deletingPathExtension
-            guard !stem.hasPrefix("voice-"), !stem.hasPrefix(SpokenTimePlan.filePrefix), !stem.hasPrefix("bounded-") else { continue }
-            guard UUID(uuidString: stem) != nil else { continue }
-            guard !deleted.contains(stem.lowercased()), !knownIDs.contains(stem.lowercased()) else { continue }
-            found.append(CustomSound(id: stem, displayName: displayName, filename: filename))
+            let ext = (filename as NSString).pathExtension.lowercased()
+            func note(_ reason: String) {
+                notes.append(Note(filename: filename, reason: reason))
+            }
+            if stem.hasPrefix("voice-") {
+                note("voice recording")
+                continue
+            }
+            if stem.hasPrefix(SpokenTimePlan.filePrefix) {
+                note("spoken-time file")
+                continue
+            }
+            if ext != "caf" {
+                note("not a ringtone file")
+                continue
+            }
+            if bundledNames.contains(filename) || SoundCatalog.isBundled(stem) {
+                note("bundled sound")
+                continue
+            }
+            if stem.hasPrefix("bounded-") {
+                let inner = String(stem.dropFirst("bounded-".count))
+                if inner.isEmpty || SoundCatalog.isBundled(inner) {
+                    note("bounded copy of a bundled sound")
+                    continue
+                }
+                guard UUID(uuidString: inner) != nil else {
+                    note("bounded file is not an imported ringtone")
+                    continue
+                }
+                if deleted.contains(inner.lowercased()) {
+                    note("deleted")
+                    continue
+                }
+                let original = "\(inner).caf"
+                if present.contains(original) || knownIDs.contains(inner.lowercased()) {
+                    note("bounded copy; original ringtone is already on this phone")
+                    continue
+                }
+                actions.append(.rebuild(
+                    sound: CustomSound(id: inner, displayName: fallback, filename: original),
+                    boundedFilename: filename
+                ))
+                note("bounded copy; original ringtone file is missing")
+                continue
+            }
+            if deleted.contains(stem.lowercased()) {
+                note("deleted")
+                continue
+            }
+            if used.contains(filename) || knownIDs.contains(stem.lowercased()) {
+                note("already in the ringtone list")
+                continue
+            }
+            guard !stem.isEmpty else {
+                note("not a ringtone file")
+                continue
+            }
+            let display = UUID(uuidString: stem) == nil ? stem : fallback
+            actions.append(.add(CustomSound(id: stem, displayName: display, filename: filename)))
+            note("imported ringtone, not in the list")
         }
-        return found
+        return Plan(actions: actions, notes: notes)
+    }
+}
+
+/// The bounded ring file is the imported tone looped for 60 seconds, then silence until AlarmKit's cap.
+/// Rebuilding keeps only that audible head and does not change the bounded file.
+enum BoundedToneExtract {
+    static func extractAudibleHead(from source: URL, to destination: URL) throws -> Bool {
+        if VoiceFileCheck.byteCount(at: destination) > 0 { return false }
+        let data = try Data(contentsOf: source)
+        let header = CAFLinearPCM.headerBytes
+        guard data.count > header + 1 else { return false }
+        let audibleBytes = RingBoundSound.toneFrames() * RingBoundSound.bytesPerFrame
+        let available = data.count - header
+        let take = min(available, audibleBytes)
+        let count = take / 2
+        guard count > 0 else { return false }
+        var samples = [Int16]()
+        samples.reserveCapacity(count)
+        var offset = header
+        for _ in 0..<count {
+            let lo = UInt16(data[offset])
+            let hi = UInt16(data[offset + 1]) << 8
+            samples.append(Int16(bitPattern: lo | hi))
+            offset += 2
+        }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try CAFLinearPCM.write(
+            tone: samples,
+            toneFrames: samples.count,
+            silenceFrames: 0,
+            sampleRate: RingBoundSound.sampleRate,
+            to: destination
+        )
+        return VoiceFileCheck.byteCount(at: destination) > 0
+    }
+}
+
+enum SoundLibraryReport {
+    static func text(
+        files: [(name: String, bytes: Int)],
+        notes: [OrphanRingtoneRecovery.Note],
+        sounds: [CustomSound],
+        deletedIDs: [String],
+        defaultSoundID: String,
+        recoveryActions: [String]
+    ) -> String {
+        var reasonByName: [String: String] = [:]
+        for note in notes {
+            reasonByName[note.filename] = note.reason
+        }
+        var lines: [String] = ["Ringtone library"]
+        lines.append("default sound: \(defaultSoundID)")
+        lines.append("custom sounds: \(sounds.count)")
+        if sounds.isEmpty {
+            lines.append("(none)")
+        } else {
+            for sound in sounds {
+                lines.append("- id \(sound.id) | \(sound.displayName) | \(sound.filename)")
+            }
+        }
+        lines.append("deleted sound ids: \(deletedIDs.isEmpty ? "(none)" : deletedIDs.joined(separator: ", "))")
+        lines.append("Library/Sounds: \(files.count) files")
+        if files.isEmpty {
+            lines.append("(none)")
+        } else {
+            for file in files {
+                let reason = reasonByName[file.name] ?? "unclassified"
+                lines.append("- \(file.name) \(file.bytes) bytes — \(reason)")
+            }
+        }
+        lines.append("Recovery")
+        if recoveryActions.isEmpty {
+            lines.append("(recovery has not run)")
+        } else {
+            lines.append(contentsOf: recoveryActions)
+        }
+        return lines.joined(separator: "\n")
     }
 }
 

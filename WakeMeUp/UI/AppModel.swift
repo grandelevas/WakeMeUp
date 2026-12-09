@@ -123,6 +123,8 @@ final class AppModel {
     private var wakePublishAgain = false
     private var acceptingOffers: Set<UUID> = []
     private var protectedDataObserver: NSObjectProtocol?
+    /// What the last orphan-ringtone scan did. Diagnostyka prints this.
+    private var recoveryActions: [String] = []
 
     var ownName: String {
         let stored = ownNames.load()
@@ -488,7 +490,7 @@ final class AppModel {
 
     func diagnosticsReport() -> String {
         let sounds = snapshot.customSounds
-        return AlarmDiagnosticsText.make(
+        let alarms = AlarmDiagnosticsText.make(
             alarms: snapshot.library.alarms,
             kit: coordinator.scheduledAlarmInfo(),
             soundName: { alarm in
@@ -496,6 +498,41 @@ final class AppModel {
                     ?? SoundFiles.alarmKitName(for: alarm.soundID, customSounds: sounds)
             },
             log: AlarmScheduleLog.lines()
+        )
+        return alarms + "\n\n" + soundLibraryReport()
+    }
+
+    private func soundLibraryReport() -> String {
+        let sounds = snapshot.customSounds
+        let deleted = snapshot.deletedSoundIDs
+        let fallback = String(localized: "sound.recovered")
+        guard let directory = try? SoundFiles.librarySoundsDirectory() else {
+            return SoundLibraryReport.text(
+                files: [],
+                notes: [],
+                sounds: sounds,
+                deletedIDs: deleted,
+                defaultSoundID: defaultAlarmSoundID,
+                recoveryActions: ["Library/Sounds could not be opened"] + recoveryActions
+            )
+        }
+        let names = PersonalSoundFiles.filenames(in: directory).sorted()
+        let files = names.map { name in
+            (name, VoiceFileCheck.byteCount(at: directory.appendingPathComponent(name)))
+        }
+        let plan = OrphanRingtoneRecovery.plan(
+            filenames: names,
+            existing: sounds,
+            deletedIDs: deleted,
+            recoveredName: fallback
+        )
+        return SoundLibraryReport.text(
+            files: files,
+            notes: plan.notes,
+            sounds: sounds,
+            deletedIDs: deleted,
+            defaultSoundID: defaultAlarmSoundID,
+            recoveryActions: recoveryActions
         )
     }
 
@@ -2376,16 +2413,56 @@ final class AppModel {
     }
 
     private func recoverOrphanRingtones() {
-        guard store.canPersist, let directory = try? SoundFiles.librarySoundsDirectory() else { return }
-        let found = OrphanRingtoneRecovery.sounds(
-            filenames: PersonalSoundFiles.filenames(in: directory),
+        guard store.canPersist, let directory = try? SoundFiles.librarySoundsDirectory() else {
+            recoveryActions = ["recovery skipped: saved library cannot be read"]
+            return
+        }
+        let names = PersonalSoundFiles.filenames(in: directory)
+        let plan = OrphanRingtoneRecovery.plan(
+            filenames: names,
             existing: snapshot.customSounds,
             deletedIDs: snapshot.deletedSoundIDs,
             recoveredName: String(localized: "sound.recovered")
         )
-        guard !found.isEmpty else { return }
-        update { $0.customSounds.append(contentsOf: found) }
-        AlarmScheduleLog.append("recovered \(found.count) ringtone files")
+        var added: [CustomSound] = []
+        var lines: [String] = []
+        if plan.actions.isEmpty {
+            lines.append("recovery added nothing")
+        }
+        for action in plan.actions {
+            switch action {
+            case .add(let sound):
+                added.append(sound)
+                lines.append("added \(sound.filename) as \(sound.displayName)")
+            case .rebuild(let sound, let boundedFilename):
+                let source = directory.appendingPathComponent(boundedFilename)
+                let destination = directory.appendingPathComponent(sound.filename)
+                let rebuilt = (try? BoundedToneExtract.extractAudibleHead(from: source, to: destination)) == true
+                    || VoiceFileCheck.byteCount(at: destination) > 0
+                if rebuilt {
+                    added.append(sound)
+                    lines.append("rebuilt \(sound.filename) from \(boundedFilename) as \(sound.displayName)")
+                } else {
+                    lines.append("could not rebuild \(sound.filename) from \(boundedFilename)")
+                }
+            }
+        }
+        let mutations = lines.filter { $0 != "recovery added nothing" }
+        if !mutations.isEmpty {
+            recoveryActions = mutations
+        } else if recoveryActions.isEmpty {
+            recoveryActions = lines
+        }
+        let fresh = added.filter { sound in
+            !snapshot.customSounds.contains { $0.id.caseInsensitiveCompare(sound.id) == .orderedSame }
+        }
+        guard !fresh.isEmpty else { return }
+        update { snapshot in
+            for sound in fresh where !snapshot.customSounds.contains(where: { $0.id.caseInsensitiveCompare(sound.id) == .orderedSame }) {
+                snapshot.customSounds.append(sound)
+            }
+        }
+        AlarmScheduleLog.append("recovered \(fresh.count) ringtone files")
     }
 
     private func watchProtectedData() {
@@ -2617,9 +2694,11 @@ final class AppModel {
             let remote = try await cloudKit.fetchPersonalJSON()
             try await mergePersonalCloud(remoteJSON: remote, cloudKit: cloudKit, allowRetry: true)
             await syncPersonalSoundFiles()
+            recoverOrphanRingtones()
             settleDefaultSound(backupKnown: true)
             iCloudNotice = nil
         } catch {
+            recoverOrphanRingtones()
             settleDefaultSound(backupKnown: false)
             iCloudNotice = String(localized: "icloud.unavailable")
         }
