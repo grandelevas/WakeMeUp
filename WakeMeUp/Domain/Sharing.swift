@@ -276,7 +276,7 @@ enum ContactActionPolicy {
     }
 }
 
-/// Who can receive a ringtone from the Współpraca screen. One row is one person, or one friend group.
+/// Who can receive a ringtone from the Współpraca screen. Several people and groups can be ticked together.
 enum RingtoneSendRoster {
     struct Person: Equatable, Identifiable {
         var id: String
@@ -332,6 +332,27 @@ enum RingtoneSendRoster {
             guard !grantIDs.isEmpty else { return nil }
             return Group(id: group.id, name: group.name, grantIDs: grantIDs)
         }
+    }
+
+    /// Grants for the ticked rows. A person who is also in a ticked group is included once, people first.
+    static func grantIDs(
+        people: [Person],
+        groups: [Group],
+        selectedPeople: Set<String>,
+        selectedGroups: Set<UUID>
+    ) -> [UUID] {
+        var seen = Set<UUID>()
+        var ids: [UUID] = []
+        func add(_ id: UUID) {
+            if seen.insert(id).inserted { ids.append(id) }
+        }
+        for person in people where selectedPeople.contains(person.id) {
+            add(person.grantID)
+        }
+        for group in groups where selectedGroups.contains(group.id) {
+            group.grantIDs.forEach(add)
+        }
+        return ids
     }
 }
 

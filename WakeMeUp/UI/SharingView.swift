@@ -676,6 +676,8 @@ private struct SendRingtoneSheet: View {
     let custom: [CustomSound]
     var onSend: (String, [UUID]) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var selectedPeople: Set<String> = []
+    @State private var selectedGroups: Set<UUID> = []
     @State private var grantIDs: [UUID]?
 
     var body: some View {
@@ -731,14 +733,28 @@ private struct SendRingtoneSheet: View {
                     if !people.isEmpty {
                         Section("sharing.ringtone.people") {
                             ForEach(people) { person in
-                                Button(person.name) { grantIDs = [person.grantID] }
+                                recipientRow(person.name, ticked: selectedPeople.contains(person.id)) {
+                                    if selectedPeople.contains(person.id) {
+                                        selectedPeople.remove(person.id)
+                                    } else {
+                                        selectedPeople.insert(person.id)
+                                    }
+                                }
+                                .accessibilityIdentifier("ringtone-person-\(person.id)")
                             }
                         }
                     }
                     if !groups.isEmpty {
                         Section("sharing.ringtone.groups") {
                             ForEach(groups) { group in
-                                Button(group.name) { grantIDs = group.grantIDs }
+                                recipientRow(group.name, ticked: selectedGroups.contains(group.id)) {
+                                    if selectedGroups.contains(group.id) {
+                                        selectedGroups.remove(group.id)
+                                    } else {
+                                        selectedGroups.insert(group.id)
+                                    }
+                                }
+                                .accessibilityIdentifier("ringtone-group-\(group.id.uuidString)")
                             }
                         }
                     }
@@ -749,9 +765,36 @@ private struct SendRingtoneSheet: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("sharing.cancel") { dismiss() }
                     }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("sharing.ringtone.next") {
+                            let ids = RingtoneSendRoster.grantIDs(
+                                people: people,
+                                groups: groups,
+                                selectedPeople: selectedPeople,
+                                selectedGroups: selectedGroups
+                            )
+                            guard !ids.isEmpty else { return }
+                            grantIDs = ids
+                        }
+                        .disabled(selectedPeople.isEmpty && selectedGroups.isEmpty)
+                        .accessibilityIdentifier("ringtone-recipients-next")
+                    }
                 }
             }
         }
+    }
+
+    private func recipientRow(_ name: String, ticked: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: 8) {
+                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(ticked ? Color.accentColor : Color.secondary)
+                    .accessibilityHidden(true)
+                Text(name)
+            }
+        }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(ticked ? .isSelected : [])
     }
 }
 

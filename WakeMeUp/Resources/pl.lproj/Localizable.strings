@@ -228,7 +228,8 @@
 "sharing.sound.skipped" = "Alarm został wysłany bez Twojego dzwonka.";
 "sharing.sendRingtone" = "Wyślij dzwonek";
 "sharing.ringtone.who" = "Komu wysłać?";
-"sharing.ringtone.whoHelp" = "Wybierz jedną osobę albo jedną grupę.";
+"sharing.ringtone.whoHelp" = "Zaznacz osoby, grupy albo jedne i drugie.";
+"sharing.ringtone.next" = "Dalej";
 "sharing.ringtone.people" = "Osoby";
 "sharing.ringtone.groups" = "Grupy";
 "sharing.ringtone.nobody" = "Nie ma jeszcze osoby, której można wysłać dzwonek.";

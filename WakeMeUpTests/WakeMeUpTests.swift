@@ -5034,6 +5034,55 @@ final class RingtoneSendRosterTests: XCTestCase {
         XCTAssertEqual(groups.first?.grantIDs, [olaGrant.id])
     }
 
+    func testSeveralPeopleAndGroupsShareOneSendAndAPersonIsIncludedOnce() {
+        let ola = UUID()
+        let jan = UUID()
+        let ewa = UUID()
+        let people = [
+            RingtoneSendRoster.Person(id: "ola", name: "Ola", grantID: ola),
+            RingtoneSendRoster.Person(id: "jan", name: "Jan", grantID: jan),
+            RingtoneSendRoster.Person(id: "ewa", name: "Ewa", grantID: ewa),
+        ]
+        let morning = RingtoneSendRoster.Group(id: UUID(), name: "Rano", grantIDs: [ola, jan])
+        let evening = RingtoneSendRoster.Group(id: UUID(), name: "Wieczór", grantIDs: [jan, ewa])
+        XCTAssertEqual(
+            RingtoneSendRoster.grantIDs(
+                people: people,
+                groups: [morning, evening],
+                selectedPeople: ["ola", "ewa"],
+                selectedGroups: []
+            ),
+            [ola, ewa]
+        )
+        XCTAssertEqual(
+            RingtoneSendRoster.grantIDs(
+                people: people,
+                groups: [morning, evening],
+                selectedPeople: [],
+                selectedGroups: [morning.id, evening.id]
+            ),
+            [ola, jan, ewa]
+        )
+        XCTAssertEqual(
+            RingtoneSendRoster.grantIDs(
+                people: people,
+                groups: [morning, evening],
+                selectedPeople: ["ola"],
+                selectedGroups: [morning.id, evening.id]
+            ),
+            [ola, jan, ewa]
+        )
+        XCTAssertEqual(
+            RingtoneSendRoster.grantIDs(
+                people: people,
+                groups: [morning, evening],
+                selectedPeople: [],
+                selectedGroups: []
+            ),
+            []
+        )
+    }
+
     private func grant(owner: UUID, grantee: UUID) -> ShareGrant {
         ShareGrant(
             id: UUID(),
