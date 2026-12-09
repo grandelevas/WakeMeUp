@@ -1157,9 +1157,16 @@ enum GrantWriteMerge {
 }
 
 enum SentRevision {
-    /// A resend or an edit is a new command. The previous wake line does not belong to it.
+    /// A resend is a new command. The previous wake line does not belong to it.
+    /// A switch updates the enabled flag and leaves an unsent edit on this phone.
     static func applying(_ command: RemoteAlarmCommand, alarm: Alarm, to item: SentAlarm) -> SentAlarm {
-        var row = SentAlarmEdit.replacing(item, with: alarm)
+        var row: SentAlarm
+        if command.action == .setEnabled {
+            row = SentAlarmToggle.adopting(alarm, on: item)
+        } else {
+            row = SentAlarmEdit.replacing(item, with: alarm)
+            row.deliveredAlarm = nil
+        }
         row.latestCommandID = command.id
         row.acknowledgedCommandID = nil
         row.wakeStatus = nil
@@ -1192,7 +1199,7 @@ enum SentAlarmToggle {
         now: Date,
         calendar: Calendar
     ) -> RemoteAlarmCommand {
-        var alarm = sent.alarm
+        var alarm = sent.deliveredAlarm ?? sent.alarm
         alarm.isEnabled = enabled
         if enabled {
             alarm = OneTimeAlarmExpiry.armed(alarm, now: now, calendar: calendar)
@@ -1211,6 +1218,20 @@ enum SentAlarmToggle {
         command.senderName = senderName
         return command
     }
+
+    /// Applies a switch locally. The friend's copy of an unsent edit stays unchanged.
+    static func adopting(_ alarm: Alarm, on item: SentAlarm) -> SentAlarm {
+        guard SentAlarmEdit.hasUnsentEdit(item) else {
+            return SentAlarmEdit.replacing(item, with: alarm)
+        }
+        var row = item
+        row.alarm.isEnabled = alarm.isEnabled
+        var delivered = alarm
+        delivered.id = item.alarm.id
+        delivered.origin = item.deliveredAlarm?.origin ?? item.alarm.origin
+        row.deliveredAlarm = delivered
+        return row
+    }
 }
 
 enum SentAlarmEdit {
@@ -1228,6 +1249,27 @@ enum SentAlarmEdit {
         alarm.origin = item.alarm.origin
         copy.alarm = alarm
         return copy
+    }
+
+    /// Saves an edit on this phone. The friend keeps `deliveredAlarm` until send again.
+    static func holding(_ item: SentAlarm, edited: Alarm) -> SentAlarm {
+        let revised = replacing(item, with: edited)
+        let baseline = item.deliveredAlarm ?? item.alarm
+        if revised.alarm == baseline {
+            var synced = revised
+            synced.deliveredAlarm = nil
+            return synced
+        }
+        var held = revised
+        if held.deliveredAlarm == nil {
+            held.deliveredAlarm = item.alarm
+        }
+        return held
+    }
+
+    static func hasUnsentEdit(_ item: SentAlarm) -> Bool {
+        guard let delivered = item.deliveredAlarm else { return false }
+        return delivered != item.alarm
     }
 }
 

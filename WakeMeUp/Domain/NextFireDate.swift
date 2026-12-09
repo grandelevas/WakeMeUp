@@ -133,4 +133,9 @@ enum SentAlarmResend {
     static func isBlocked(profileID: UUID, otherID: UUID, grants: [ShareGrant]) -> Bool {
         CollaborationPause.isPaused(profileID: profileID, otherID: otherID, grants: grants)
     }
+
+    /// Finished one-time alarms keep the tile. An edit that has not been sent shows it as well.
+    static func showsTile(_ item: SentAlarm, now: Date) -> Bool {
+        isDue(item, now: now) || SentAlarmEdit.hasUnsentEdit(item)
+    }
 }

@@ -730,7 +730,7 @@ private struct SentAlarmRow: View {
                 .accessibilityLabel("sound.voice.play")
             }
             Spacer(minLength: 8)
-            if SentAlarmResend.isDue(sent, now: .now) {
+            if SentAlarmResend.showsTile(sent, now: .now) {
                 let busy = model.resendingSentCommandIDs.contains(sent.commandID)
                 ContactActionTile(
                     title: "sharing.sent.again",

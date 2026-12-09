@@ -429,7 +429,7 @@ final class AppModel {
         editorFriendGroupID = nil
         editingSentCommandID = nil
         if let sentCommandID {
-            Task { await updateSentAlarm(commandID: sentCommandID, to: alarm) }
+            updateSentAlarm(commandID: sentCommandID, to: alarm)
             return
         }
         if let friendGroupID {
@@ -1832,30 +1832,33 @@ final class AppModel {
         }
     }
 
-    func updateSentAlarm(commandID: UUID, to alarm: Alarm) async {
+    /// Keeps an edit on this phone. Friends still have the previous alarm until send again.
+    /// Nothing is written to the share or the outbox, so a later refresh cannot deliver it.
+    func updateSentAlarm(commandID: UUID, to alarm: Alarm) {
         let targets = SentAlarmEdit.targets(in: snapshot.sentAlarms, commandID: commandID)
         var missing: [String] = []
+        var heldByID: [UUID: SentAlarm] = [:]
         for sent in targets {
-            guard let grant = grantForRecipient(sent.recipientID) else {
+            guard grantForRecipient(sent.recipientID) != nil else {
                 missing.append(sent.recipientName)
                 continue
             }
-            let voice = voiceFile(for: alarm.soundID)
-            await sendToPhone(
-                grantID: grant.id,
-                immediately: false,
-                voiceFile: voice,
-                prepared: SentAlarmEdit.replacing(sent, with: alarm).alarm,
-                replacingCommandID: sent.commandID
-            )
+            let held = SentAlarmEdit.holding(sent, edited: alarm)
+            if held != sent {
+                heldByID[sent.commandID] = held
+            }
         }
-        var lines: [String] = []
+        if !heldByID.isEmpty {
+            update { snapshot in
+                for index in snapshot.sentAlarms.indices {
+                    guard let held = heldByID[snapshot.sentAlarms[index].commandID] else { continue }
+                    snapshot.sentAlarms[index] = held
+                }
+            }
+        }
         if !missing.isEmpty {
-            lines.append(String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", ")))
-        }
-        if !lines.isEmpty {
             statusNoticeTitle = String(localized: "sharing.sent.unchangedTitle")
-            statusNotice = lines.joined(separator: "\n")
+            statusNotice = String(format: String(localized: "sharing.sent.missing"), missing.joined(separator: ", "))
         }
     }
 

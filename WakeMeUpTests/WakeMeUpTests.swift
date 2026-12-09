@@ -4768,3 +4768,229 @@ final class RingtoneLibraryTests: XCTestCase {
         return try XCTUnwrap(PersonalCloudDocument.decode(stripped))
     }
 }
+
+final class SentAlarmEditDeliveryTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+    func testAnEditStaysOnThisPhoneUntilSendAgain() {
+        let morning = alarm(hour: 6, minute: 30, label: "Morning", days: [.monday])
+        let sent = sentAlarm(morning, name: "Ola", wake: .up)
+        let unchanged = SentAlarmEdit.holding(sent, edited: morning)
+        XCTAssertEqual(unchanged, sent)
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(unchanged))
+        XCTAssertFalse(SentAlarmResend.showsTile(unchanged, now: now))
+
+        var later = morning
+        later.schedule = .wallClock(hour: 8, minute: 15, repeatDays: [.monday])
+        later.label = "Later"
+        let held = SentAlarmEdit.holding(sent, edited: later)
+        XCTAssertEqual(held.alarm.id, morning.id)
+        XCTAssertEqual(held.alarm.label, "Later")
+        XCTAssertEqual(held.alarm.schedule.hour, 8)
+        XCTAssertEqual(held.deliveredAlarm, morning)
+        XCTAssertEqual(held.wakeStatus, .up)
+        XCTAssertEqual(held.latestCommandID, sent.latestCommandID)
+        XCTAssertEqual(held.acknowledgedCommandID, sent.acknowledgedCommandID)
+        XCTAssertEqual(
+            SentDelivery.status(latest: held.latestCommandID, acknowledged: held.acknowledgedCommandID),
+            .delivered
+        )
+        XCTAssertTrue(SentAlarmEdit.hasUnsentEdit(held))
+        XCTAssertTrue(SentAlarmResend.showsTile(held, now: now))
+        XCTAssertFalse(SentAlarmResend.isDue(held, now: now))
+
+        var again = later
+        again.label = "Even later"
+        let revised = SentAlarmEdit.holding(held, edited: again)
+        XCTAssertEqual(revised.deliveredAlarm, morning)
+        XCTAssertEqual(revised.alarm.label, "Even later")
+
+        let reverted = SentAlarmEdit.holding(revised, edited: morning)
+        XCTAssertEqual(reverted.alarm, morning)
+        XCTAssertNil(reverted.deliveredAlarm)
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(reverted))
+        XCTAssertFalse(SentAlarmResend.showsTile(reverted, now: now))
+
+        let command = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: UUID(),
+            senderID: UUID(),
+            recipientID: sent.recipientID,
+            action: .upsert,
+            createdAt: now.addingTimeInterval(60),
+            alarm: held.alarm,
+            alarmID: held.alarm.id,
+            enabled: true
+        )
+        let queued = PendingDelivery.enqueue(command, into: [])
+        XCTAssertEqual(queued.map(\.alarm?.label), ["Later"])
+        let published = SentRevision.applying(command, alarm: held.alarm, to: held)
+        XCTAssertNil(published.deliveredAlarm)
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(published))
+        XCTAssertNil(published.wakeStatus)
+        XCTAssertEqual(published.latestCommandID, command.id)
+        XCTAssertNil(published.acknowledgedCommandID)
+        XCTAssertFalse(SentAlarmResend.showsTile(published, now: now))
+
+        let group = UUID()
+        var ola = sent
+        ola.friendGroupID = group
+        ola.friendGroupName = "Rodzina"
+        var janAlarm = morning
+        janAlarm.id = UUID()
+        var jan = sentAlarm(janAlarm, name: "Jan", wake: nil)
+        jan.friendGroupID = group
+        jan.friendGroupName = "Rodzina"
+        let heldGroup = SentAlarmEdit.targets(in: [ola, jan], commandID: ola.commandID).map {
+            SentAlarmEdit.holding($0, edited: later)
+        }
+        XCTAssertEqual(heldGroup.map(\.alarm.id), [ola.alarm.id, jan.alarm.id])
+        XCTAssertEqual(heldGroup.map(\.alarm.label), ["Later", "Later"])
+        XCTAssertEqual(heldGroup.map(\.deliveredAlarm?.label), ["Morning", "Morning"])
+        XCTAssertTrue(heldGroup.allSatisfy(SentAlarmEdit.hasUnsentEdit))
+    }
+
+    func testTheSendAgainTileAppearsForAnUnsentEditAndStaysForAFinishedAlarm() {
+        let morning = alarm(hour: 6, minute: 30, label: "Morning", days: [.monday])
+        let repeating = sentAlarm(morning, name: "Ola", wake: nil)
+        XCTAssertFalse(SentAlarmResend.showsTile(repeating, now: now))
+
+        var future = alarm(hour: 9, minute: 0, label: "Later", days: [])
+        future.firesOnceAt = now.addingTimeInterval(3_600)
+        let waiting = sentAlarm(future, name: "Ola", wake: nil)
+        XCTAssertFalse(SentAlarmResend.showsTile(waiting, now: now))
+
+        var finishedAlarm = alarm(hour: 5, minute: 0, label: "Morning", days: [])
+        finishedAlarm.firesOnceAt = now.addingTimeInterval(-60)
+        let finished = sentAlarm(finishedAlarm, name: "Ola", wake: nil)
+        XCTAssertTrue(SentAlarmResend.isDue(finished, now: now))
+        XCTAssertTrue(SentAlarmResend.showsTile(finished, now: now))
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(finished))
+
+        let moved = SentAlarmEdit.holding(finished, edited: future)
+        XCTAssertFalse(SentAlarmResend.isDue(moved, now: now))
+        XCTAssertTrue(SentAlarmResend.showsTile(moved, now: now))
+        let command = RemoteAlarmCommand(
+            id: UUID(),
+            grantID: UUID(),
+            senderID: UUID(),
+            recipientID: finished.recipientID,
+            action: .upsert,
+            createdAt: now,
+            alarm: moved.alarm,
+            alarmID: moved.alarm.id,
+            enabled: true
+        )
+        let published = SentRevision.applying(command, alarm: moved.alarm, to: moved)
+        XCTAssertFalse(SentAlarmResend.showsTile(published, now: now))
+
+        let stillPast = SentRevision.applying(command, alarm: finished.alarm, to: finished)
+        XCTAssertTrue(SentAlarmResend.showsTile(stillPast, now: now))
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(stillPast))
+    }
+
+    func testASwitchDoesNotPublishTheUnsentEdit() throws {
+        var morning = alarm(hour: 6, minute: 30, label: "Morning", days: [])
+        morning.firesOnceAt = now.addingTimeInterval(-3_600)
+        var later = alarm(hour: 8, minute: 15, label: "Later", days: [])
+        later.firesOnceAt = now.addingTimeInterval(3_600)
+        later.id = morning.id
+        let held = SentAlarmEdit.holding(sentAlarm(morning, name: "Ola", wake: .asleep), edited: later)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let command = SentAlarmToggle.command(
+            sent: held,
+            enabled: true,
+            senderID: UUID(),
+            senderName: "Mateusz",
+            grantID: UUID(),
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(command.action, .setEnabled)
+        XCTAssertEqual(command.alarm?.label, "Morning")
+        XCTAssertEqual(command.alarm?.schedule.hour, 6)
+        XCTAssertNil(command.alarm?.firesOnceAt)
+        XCTAssertEqual(command.alarm?.isEnabled, true)
+        let applied = SentRevision.applying(command, alarm: try XCTUnwrap(command.alarm), to: held)
+        XCTAssertEqual(applied.alarm.label, "Later")
+        XCTAssertEqual(applied.alarm.schedule.hour, 8)
+        XCTAssertEqual(applied.alarm.firesOnceAt, later.firesOnceAt)
+        XCTAssertTrue(applied.alarm.isEnabled)
+        XCTAssertEqual(applied.deliveredAlarm?.label, "Morning")
+        XCTAssertNil(applied.deliveredAlarm?.firesOnceAt)
+        XCTAssertEqual(applied.deliveredAlarm?.isEnabled, true)
+        XCTAssertTrue(SentAlarmEdit.hasUnsentEdit(applied))
+        XCTAssertTrue(SentAlarmResend.showsTile(applied, now: now))
+        XCTAssertNil(applied.wakeStatus)
+    }
+
+    func testAHeldEditSurvivesTheBackgroundPassAndAnOlderSave() throws {
+        var morning = alarm(hour: 6, minute: 30, label: "Morning", days: [.monday])
+        morning.firesOnceAt = now.addingTimeInterval(-3_600)
+        var later = morning
+        later.label = "Later"
+        later.firesOnceAt = now.addingTimeInterval(-30)
+        let sent = sentAlarm(morning, name: "Ola", wake: nil)
+        let held = SentAlarmEdit.holding(sent, edited: later)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let passed = OneTimeAlarmExpiry.partition(
+            alarms: [],
+            sent: [held],
+            now: now,
+            calendar: calendar,
+            rungIDs: []
+        )
+        XCTAssertEqual(passed.sent.first?.deliveredAlarm, morning)
+        XCTAssertNil(passed.sent.first?.alarm.firesOnceAt)
+        XCTAssertEqual(passed.sent.first?.alarm.label, "Later")
+        XCTAssertTrue(SentAlarmEdit.hasUnsentEdit(try XCTUnwrap(passed.sent.first)))
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        var object = try JSONSerialization.jsonObject(with: encoder.encode(held)) as! [String: Any]
+        object.removeValue(forKey: "deliveredAlarm")
+        let stripped = try decoder.decode(SentAlarm.self, from: try JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(stripped.deliveredAlarm)
+        XCTAssertEqual(stripped.alarm.label, "Later")
+        XCTAssertFalse(SentAlarmEdit.hasUnsentEdit(stripped))
+        XCTAssertEqual(try decoder.decode(SentAlarm.self, from: encoder.encode(held)), held)
+
+        let older = CloudRecord(id: held.commandID, value: sent, modifiedAt: now, deleted: false)
+        let newer = CloudRecord(id: held.commandID, value: held, modifiedAt: now.addingTimeInterval(10), deleted: false)
+        XCTAssertEqual(CloudLedger.merge(local: [newer], remote: [older]).first?.value, held)
+        XCTAssertEqual(CloudLedger.merge(local: [older], remote: [newer]).first?.value, held)
+    }
+
+    private func alarm(hour: Int, minute: Int, label: String, days: [Weekday]) -> Alarm {
+        Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: hour, minute: minute, repeatDays: days),
+            label: label,
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+    }
+
+    private func sentAlarm(_ alarm: Alarm, name: String, wake: WakeStatusKind?) -> SentAlarm {
+        let commandID = UUID()
+        return SentAlarm(
+            alarm: alarm,
+            recipientID: UUID(),
+            recipientName: name,
+            sentAt: now,
+            commandID: commandID,
+            wakeStatus: wake,
+            wakeStatusAt: wake == nil ? nil : now,
+            latestCommandID: commandID,
+            acknowledgedCommandID: commandID
+        )
+    }
+}
