@@ -4474,6 +4474,94 @@ final class RingtoneLibraryTests: XCTestCase {
         XCTAssertTrue(report.contains("rebuilt \(missing).caf"))
     }
 
+    func testImportStoresTheSourceNameAndRecoveryUsesIt() throws {
+        let imported = RingtoneNames.imported(sourceFilename: "Budzik 1.mp3", chosenDisplayName: "Budzik 1")
+        XCTAssertEqual(imported.sourceName, "Budzik 1")
+        XCTAssertEqual(imported.displayName, "Budzik 1")
+        let edited = RingtoneNames.imported(sourceFilename: "Budzik 1.mp3", chosenDisplayName: "Poranny")
+        XCTAssertEqual(edited.sourceName, "Budzik 1")
+        XCTAssertEqual(edited.displayName, "Poranny")
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("names-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let id = UUID().uuidString
+        RingtoneNames.save(imported, soundID: id, in: directory)
+        XCTAssertEqual(RingtoneNames.load(soundID: id, in: directory), imported)
+        XCTAssertEqual(RingtoneNames.loadAll(in: directory)[id.lowercased()], imported)
+
+        let renamed = RingtoneNames.recording(existing: imported, displayName: "Rano", sourceFileName: imported.sourceName)
+        XCTAssertEqual(renamed?.sourceName, "Budzik 1")
+        XCTAssertEqual(renamed?.displayName, "Rano")
+        XCTAssertNil(RingtoneNames.recording(existing: nil, displayName: "Odzyskany dzwonek", sourceFileName: nil))
+        XCTAssertNil(RingtoneNames.recording(existing: nil, displayName: "Recovered ringtone", sourceFileName: nil))
+        let kept = RingtoneNames.recording(existing: nil, displayName: "Budzik 1", sourceFileName: nil)
+        XCTAssertEqual(kept?.sourceName, "Budzik 1")
+        XCTAssertEqual(kept?.displayName, "Budzik 1")
+
+        let stored = [id.lowercased(): imported]
+        let withName = OrphanRingtoneRecovery.plan(
+            filenames: ["\(id).caf", "\(id).wakito-name", "bounded-\(id).caf"],
+            existing: [],
+            deletedIDs: [],
+            recoveredName: "Recovered ringtone",
+            storedNames: stored
+        )
+        let added = withName.actions.compactMap { action -> CustomSound? in
+            if case .add(let sound) = action { return sound }
+            return nil
+        }
+        XCTAssertEqual(added.map(\.displayName), ["Budzik 1"])
+        XCTAssertEqual(added.first?.sourceFileName, "Budzik 1")
+        XCTAssertTrue(withName.notes.contains { $0.filename == "\(id).wakito-name" && $0.reason == "stored ringtone name" })
+        XCTAssertFalse(SpokenTimePlan.staleNames(existing: ["\(id).wakito-name", "spoken-old.caf"], keeping: []).contains("\(id).wakito-name"))
+
+        let missingName = UUID().uuidString
+        let fallback = OrphanRingtoneRecovery.plan(
+            filenames: ["\(missingName).caf", "bounded-\(missingName).caf"],
+            existing: [],
+            deletedIDs: [],
+            recoveredName: "Recovered ringtone"
+        )
+        let plain = fallback.actions.compactMap { action -> String? in
+            switch action {
+            case .add(let sound): return sound.displayName
+            case .rebuild(let sound, _): return sound.displayName
+            }
+        }
+        XCTAssertEqual(plain, ["Recovered ringtone"])
+
+        let fromBounded = UUID().uuidString
+        let bounded = OrphanRingtoneRecovery.plan(
+            filenames: ["bounded-\(fromBounded).caf"],
+            existing: [],
+            deletedIDs: [],
+            recoveredName: "Odzyskany dzwonek",
+            storedNames: [fromBounded.lowercased(): RingtoneNameRecord(sourceName: "Budzik 1", displayName: "Poranny")]
+        )
+        guard case .rebuild(let rebuilt, _) = bounded.actions.first else {
+            return XCTFail("Expected the bounded copy to be rebuilt")
+        }
+        XCTAssertEqual(rebuilt.displayName, "Poranny")
+        XCTAssertEqual(rebuilt.sourceFileName, "Budzik 1")
+
+        RingtoneNames.remove(soundID: id, in: directory)
+        XCTAssertNil(RingtoneNames.load(soundID: id, in: directory))
+
+        let report = SoundLibraryReport.text(
+            files: [("\(id).caf", 10), ("\(id).wakito-name", 40)],
+            notes: withName.notes,
+            sounds: added,
+            deletedIDs: [],
+            defaultSoundID: id,
+            recoveryActions: ["added \(id).caf as Budzik 1"],
+            storedNames: stored
+        )
+        XCTAssertTrue(report.contains("source Budzik 1"))
+        XCTAssertTrue(report.contains("stored names: 1"))
+        XCTAssertTrue(report.contains("display Budzik 1"))
+    }
+
     func testPersonalBackupKeepsLocalRingtonesAndRestoresMissingOnes() throws {
         let budzik = UUID().uuidString
         let other = UUID().uuidString
