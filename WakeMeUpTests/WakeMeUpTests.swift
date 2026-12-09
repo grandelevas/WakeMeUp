@@ -4287,3 +4287,318 @@ final class OnboardingStoreTests: XCTestCase {
         XCTAssertFalse(OnboardingStore.shouldShowGroupTip(demo: false, defaults: defaults))
     }
 }
+
+final class RingtoneLibraryTests: XCTestCase {
+    func testAFailedReadIsNotAnEmptyLibraryAndDoesNotReplaceTheFile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("library-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("library.json")
+        let id = UUID().uuidString
+        var saved = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: "Maja"))
+        saved.customSounds = [CustomSound(id: id, displayName: "Budzik1", filename: "\(id).caf")]
+
+        let fresh = LibraryStore(url: url)
+        XCTAssertEqual(fresh.load(protectedDataAvailable: false), .unreadable)
+        fresh.save(LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: "")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+        XCTAssertEqual(fresh.load(protectedDataAvailable: true), .missing)
+        fresh.save(saved)
+        let original = try Data(contentsOf: url)
+
+        let blocked = LibraryStore(url: url)
+        XCTAssertEqual(blocked.load(protectedDataAvailable: false), .unreadable)
+        blocked.save(LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: "Empty")))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+
+        try Data("not json".utf8).write(to: url)
+        let corrupt = LibraryStore(url: url)
+        XCTAssertEqual(corrupt.load(protectedDataAvailable: true), .unreadable)
+        corrupt.save(LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: "Empty")))
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "not json")
+
+        try original.write(to: url)
+        guard case .loaded(let loaded) = LibraryStore(url: url).load(protectedDataAvailable: true) else {
+            return XCTFail("Expected the saved library")
+        }
+        XCTAssertEqual(loaded.customSounds.map(\.displayName), ["Budzik1"])
+    }
+
+    func testAnOlderLibraryFileWithoutSoundTombstonesStillOpens() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("library-old-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("library.json")
+        let id = UUID().uuidString
+        var saved = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: "Maja"))
+        saved.customSounds = [CustomSound(id: id, displayName: "Budzik1", filename: "\(id).caf")]
+        let store = LibraryStore(url: url)
+        XCTAssertEqual(store.load(protectedDataAvailable: true), .missing)
+        store.save(saved)
+        var object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+        object.removeValue(forKey: "deletedSoundIDs")
+        object.removeValue(forKey: "soundOffers")
+        try JSONSerialization.data(withJSONObject: object).write(to: url)
+        guard case .loaded(let loaded) = LibraryStore(url: url).load(protectedDataAvailable: true) else {
+            return XCTFail("Expected the older library to open")
+        }
+        XCTAssertEqual(loaded.customSounds.map(\.id), [id])
+        XCTAssertTrue(loaded.deletedSoundIDs.isEmpty)
+        XCTAssertTrue(loaded.soundOffers.isEmpty)
+    }
+
+    func testProtectedDataIsNeverTreatedAsAMissingFile() {
+        XCTAssertEqual(
+            LibraryFileLoad.read(protectedDataAvailable: false, fileExists: false, bytes: nil),
+            .unreadable
+        )
+        XCTAssertEqual(
+            LibraryFileLoad.read(protectedDataAvailable: false, fileExists: true, bytes: Data("x".utf8)),
+            .unreadable
+        )
+        XCTAssertEqual(
+            LibraryFileLoad.read(protectedDataAvailable: true, fileExists: false, bytes: nil),
+            .missing
+        )
+        XCTAssertEqual(
+            LibraryFileLoad.read(protectedDataAvailable: true, fileExists: true, bytes: nil),
+            .unreadable
+        )
+    }
+
+    func testOrphanRingtoneFilesComeBackAndDeletedOnesStayGone() {
+        let kept = UUID().uuidString
+        let deleted = UUID().uuidString
+        let orphan = UUID().uuidString
+        let voice = "voice-\(UUID().uuidString)"
+        let spoken = SpokenTimePlan.filename(parent: UUID(), hour: 6, minute: 30)
+        let names = [
+            "\(orphan).caf",
+            "\(kept).caf",
+            "\(deleted).caf",
+            "\(voice).caf",
+            "\(voice).m4a",
+            spoken,
+            "bounded-\(orphan).caf",
+            "dawn.caf",
+            "classic.wav",
+            "notes.txt"
+        ]
+        let found = OrphanRingtoneRecovery.sounds(
+            filenames: names,
+            existing: [CustomSound(id: kept, displayName: "Kept", filename: "\(kept).caf")],
+            deletedIDs: [deleted],
+            recoveredName: "Recovered ringtone"
+        )
+        XCTAssertEqual(found.map(\.id), [orphan])
+        XCTAssertEqual(found.first?.displayName, "Recovered ringtone")
+        XCTAssertEqual(found.first?.filename, "\(orphan).caf")
+    }
+
+    func testPersonalBackupKeepsLocalRingtonesAndRestoresMissingOnes() throws {
+        let budzik = UUID().uuidString
+        let other = UUID().uuidString
+        let localSound = CustomSound(id: budzik, displayName: "Budzik1", filename: "\(budzik).caf")
+        let remoteSound = CustomSound(id: other, displayName: "From iPhone", filename: "\(other).caf")
+        let profile = Participant(id: UUID(), displayName: "Maja")
+        var snapshot = LibrarySnapshot.empty(profile: profile)
+        snapshot.customSounds = [localSound]
+        let when = Date(timeIntervalSince1970: 1_700_000_000)
+        let local = PersonalRevisions().document(
+            from: snapshot,
+            settings: ringtoneSettings(soundID: budzik, at: when, profile: profile.id)
+        )
+        let legacy = try legacyBackup(from: local)
+        XCTAssertNil(legacy.customSounds)
+        XCTAssertNil(legacy.deletedSoundIDs)
+        let kept = PersonalCloudDocument.merge(local: local, remote: legacy)
+        XCTAssertEqual(kept.customSounds?.map(\.id) ?? [], [budzik])
+        XCTAssertEqual(legacy.applying(to: snapshot).customSounds.map(\.id), [budzik])
+
+        var remote = local
+        remote.customSounds = []
+        remote.deletedSoundIDs = [budzik]
+        let possession = PersonalCloudDocument.merge(local: local, remote: remote)
+        XCTAssertEqual(possession.customSounds?.map(\.id) ?? [], [budzik])
+        XCTAssertFalse(possession.deletedSoundIDs?.contains(budzik) ?? true)
+
+        remote.customSounds = [remoteSound]
+        remote.deletedSoundIDs = []
+        let added = PersonalCloudDocument.merge(local: local, remote: remote)
+        XCTAssertEqual(Set(added.customSounds?.map(\.id) ?? []), Set([budzik, other]))
+
+        var tombstoned = local
+        tombstoned.customSounds = []
+        tombstoned.deletedSoundIDs = [other]
+        let blocked = PersonalCloudDocument.merge(local: tombstoned, remote: remote)
+        XCTAssertFalse(blocked.customSounds?.contains(where: { $0.id == other }) ?? true)
+        XCTAssertTrue(blocked.deletedSoundIDs?.contains(other) ?? false)
+
+        let restored = added.applying(to: LibrarySnapshot.empty(profile: profile))
+        XCTAssertEqual(Set(restored.customSounds.map(\.id)), Set([budzik, other]))
+        XCTAssertEqual(
+            DefaultSoundRestore.resolved(stored: budzik, customIDs: Set(restored.customSounds.map(\.id)), backupKnown: true),
+            budzik
+        )
+        XCTAssertEqual(DefaultSoundRestore.resolved(stored: budzik, customIDs: [], backupKnown: false), budzik)
+        XCTAssertEqual(DefaultSoundRestore.resolved(stored: budzik, customIDs: [], backupKnown: true), SoundCatalog.defaultID)
+    }
+
+    func testPersonalSoundFilesAreCopiedWithoutDeletingWhatIsAlreadyThere() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tones-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sibling = directory.appendingPathComponent("sibling.caf")
+        let existing = directory.appendingPathComponent("budzik.caf")
+        let source = directory.appendingPathComponent("download.caf")
+        try Data("sibling".utf8).write(to: sibling)
+        try Data("local".utf8).write(to: existing)
+        try Data("remote".utf8).write(to: source)
+        try PersonalSoundFiles.install(filename: "budzik.caf", from: source, in: directory)
+        try PersonalSoundFiles.install(filename: "fresh.caf", from: source, in: directory)
+        XCTAssertEqual(try String(contentsOf: existing), "local")
+        XCTAssertEqual(try String(contentsOf: sibling), "sibling")
+        XCTAssertEqual(try String(contentsOf: directory.appendingPathComponent("fresh.caf")), "remote")
+
+        let sound = CustomSound(id: "abc", displayName: "Budzik1", filename: "abc.caf")
+        let voice = CustomSound(id: "voice-1", displayName: "Voice", filename: "voice-1.m4a")
+        XCTAssertEqual(PersonalSoundBackup.assets(for: sound).map(\.recordName), ["personal-tone-abc"])
+        XCTAssertEqual(
+            PersonalSoundBackup.assets(for: voice).map(\.filename),
+            ["voice-1.m4a", "voice-1.caf"]
+        )
+        XCTAssertNotEqual(PersonalSoundBackup.recordName(soundID: "abc"), "abc")
+        XCTAssertFalse(PersonalSoundBackup.needsUpload(recordName: "personal-tone-abc", bytes: 4, remembered: ["personal-tone-abc": 4]))
+        XCTAssertTrue(PersonalSoundBackup.needsUpload(recordName: "personal-tone-abc", bytes: 4, remembered: [:]))
+        XCTAssertFalse(PersonalSoundBackup.needsUpload(recordName: "personal-tone-abc", bytes: 0, remembered: [:]))
+    }
+
+    func testARingtoneCanBeSentBothWaysAndDownloadedIntoTheSoundList() throws {
+        let mateusz = Participant(id: UUID(), displayName: "Mateusz")
+        let akhi = Participant(id: UUID(), displayName: "Akhi")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/abc",
+            secret: "s",
+            owner: mateusz,
+            grantee: akhi,
+            state: .active,
+            createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_me"
+        )
+        let ownerRoute = ContactActionPolicy.route(
+            for: try XCTUnwrap(ContactRoster.contacts(profileID: mateusz.id, grants: [grant]).first),
+            grants: [grant]
+        )
+        let guestRoute = ContactActionPolicy.route(
+            for: try XCTUnwrap(ContactRoster.contacts(profileID: akhi.id, grants: [grant]).first),
+            grants: [grant]
+        )
+        XCTAssertEqual(ownerRoute?.grantID, grant.id as UUID?)
+        XCTAssertEqual(guestRoute?.grantID, grant.id as UUID?)
+
+        let toneID = UUID().uuidString
+        let tone = CustomSound(id: toneID, displayName: "Budzik1", filename: "\(toneID).caf")
+        XCTAssertTrue(SharedRingtone.isShareable("classic", customSounds: []))
+        XCTAssertTrue(SharedRingtone.isShareable(toneID, customSounds: [tone]))
+        XCTAssertFalse(SharedRingtone.isShareable("voice-1", customSounds: [CustomSound(id: "voice-1", displayName: "Hi", filename: "voice-1.m4a")]))
+        XCTAssertNil(SharedRingtone.uploadRecordName(soundID: "classic", customSounds: []))
+        XCTAssertEqual(SharedRingtone.uploadRecordName(soundID: toneID, customSounds: [tone]), toneID)
+
+        let now = Date(timeIntervalSince1970: 1_700_000_100)
+        let fromOwner = SharedRingtone.makeCommand(
+            grantID: grant.id,
+            senderID: mateusz.id,
+            recipientID: akhi.id,
+            senderName: "Mateusz",
+            soundID: toneID,
+            displayName: "Budzik1",
+            recordName: toneID,
+            now: now
+        )
+        let fromGuest = SharedRingtone.makeCommand(
+            grantID: grant.id,
+            senderID: akhi.id,
+            recipientID: mateusz.id,
+            senderName: "Akhi",
+            soundID: "classic",
+            displayName: "Classic",
+            recordName: nil,
+            now: now
+        )
+        XCTAssertTrue(grant.delivers(fromOwner))
+        XCTAssertTrue(grant.delivers(fromGuest))
+        XCTAssertTrue(CollaborationPause.shouldApply(action: .offerSound, alarmID: nil, paused: true, alreadyOnPhone: []))
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let roundTrip = try decoder.decode(RemoteAlarmCommand.self, from: encoder.encode(fromOwner))
+        let offer = try XCTUnwrap(SharedRingtone.offer(from: roundTrip, senderName: "Mateusz"))
+        XCTAssertEqual(offer.soundID, toneID)
+        XCTAssertEqual(offer.displayName, "Budzik1")
+        XCTAssertEqual(offer.recordName, toneID)
+
+        let forAkhi = SharedRingtone.incoming(
+            commands: [fromOwner, fromGuest],
+            profileID: akhi.id,
+            grant: grant,
+            existingIDs: [],
+            applied: []
+        )
+        XCTAssertEqual(forAkhi.map(\.soundID), [toneID])
+        let forMateusz = SharedRingtone.incoming(
+            commands: [fromOwner, fromGuest],
+            profileID: mateusz.id,
+            grant: grant,
+            existingIDs: [],
+            applied: []
+        )
+        XCTAssertEqual(forMateusz.map(\.soundID), ["classic"])
+        XCTAssertTrue(SharedRingtone.incoming(
+            commands: [fromOwner],
+            profileID: akhi.id,
+            grant: grant,
+            existingIDs: [fromOwner.id],
+            applied: []
+        ).isEmpty)
+
+        var library = AlarmLibrary()
+        try RemoteCommandApplier.apply(command: fromOwner, grant: grant, library: &library)
+        XCTAssertTrue(library.alarms.isEmpty, "A ringtone offer must not become an alarm")
+
+        let installed = CustomSound(id: toneID, displayName: "Budzik1", filename: "\(toneID).caf")
+        let once = SharedRingtone.afterAccept(sounds: [], installed: installed)
+        XCTAssertEqual(SharedRingtone.afterAccept(sounds: once, installed: installed).map(\.id), [toneID])
+        XCTAssertEqual(SharedRingtone.afterAccept(sounds: [], installed: nil), [])
+    }
+
+    private func ringtoneSettings(soundID: String, at date: Date, profile: UUID) -> PersonalSettings {
+        PersonalSettings(
+            modifiedAt: date,
+            displayName: "Maja",
+            profileID: profile,
+            speakTime: true,
+            defaultSoundID: soundID,
+            snoozeMinutes: 9,
+            napMinutes: 20,
+            napSoundID: "classic",
+            theme: "system",
+            accent: "orange",
+            icon: "primary"
+        )
+    }
+
+    private func legacyBackup(from document: PersonalCloudDocument) throws -> PersonalCloudDocument {
+        let json = try XCTUnwrap(PersonalCloudDocument.json(document))
+        var object = try JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        object.removeValue(forKey: "customSounds")
+        object.removeValue(forKey: "deletedSoundIDs")
+        let stripped = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        return try XCTUnwrap(PersonalCloudDocument.decode(stripped))
+    }
+}

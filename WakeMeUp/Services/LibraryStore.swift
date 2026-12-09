@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 final class LibraryStore {
     let url: URL
@@ -15,20 +15,43 @@ final class LibraryStore {
         return directory.appendingPathComponent("library.json")
     }
 
-    func load() -> LibrarySnapshot? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        guard var snapshot = try? decoder.decode(LibrarySnapshot.self, from: data) else { return nil }
-        let before = snapshot.library.groups
-        snapshot.library.normalizeGroupOrder()
-        if snapshot.library.groups != before {
-            save(snapshot)
+    /// False after a read that failed. Saves stay off until a later load can see the file,
+    /// so an empty in-memory library cannot replace the one on disk.
+    private(set) var canPersist = false
+
+    func load(protectedDataAvailable: Bool? = nil) -> LibraryLoadResult {
+        let available = protectedDataAvailable ?? UIApplication.shared.isProtectedDataAvailable
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        let bytes: Data?
+        if available && exists {
+            bytes = try? Data(contentsOf: url)
+        } else {
+            bytes = nil
         }
-        return snapshot
+        switch LibraryFileLoad.read(protectedDataAvailable: available, fileExists: exists, bytes: bytes) {
+        case .missing:
+            canPersist = true
+            return .missing
+        case .unreadable:
+            canPersist = false
+            return .unreadable
+        case .bytes(let data):
+            guard var snapshot = Self.decode(data) else {
+                canPersist = false
+                return .unreadable
+            }
+            canPersist = true
+            let before = snapshot.library.groups
+            snapshot.library.normalizeGroupOrder()
+            if snapshot.library.groups != before {
+                save(snapshot)
+            }
+            return .loaded(snapshot)
+        }
     }
 
     func save(_ snapshot: LibrarySnapshot) {
+        guard canPersist else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -37,8 +60,28 @@ final class LibraryStore {
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try? data.write(to: url, options: .atomic)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
+
+    func readableAlarms() -> [Alarm] {
+        if case .loaded(let snapshot) = load() { return snapshot.library.alarms }
+        return []
+    }
+
+    private static func decode(_ data: Data) -> LibrarySnapshot? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(LibrarySnapshot.self, from: data)
+    }
+}
+
+enum LibraryLoadResult: Equatable {
+    /// The file was read and decoded.
+    case loaded(LibrarySnapshot)
+    /// There is no file yet. A new install may start empty.
+    case missing
+    /// The file is there, or protected data is unavailable, and the saved library could not be read.
+    case unreadable
 }
 
 enum AppConfig {

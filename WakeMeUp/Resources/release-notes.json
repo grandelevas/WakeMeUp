@@ -2,6 +2,38 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-13",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Your ringtones stay on this iPhone, and a copy is kept in iCloud with your alarms.",
+            "In Sharing, you can send a ringtone to someone you're connected with, for them to download."
+          ],
+          "features": [
+            "The other person gets a notification, downloads the ringtone, and can use it for alarms or as the default sound."
+          ],
+          "fixes": [
+            "A ringtone list that could not be read is no longer replaced with an empty one.",
+            "Ringtone files still on this iPhone are put back in the list. A ringtone you deleted stays deleted."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Twoje dzwonki zostają w telefonie, a kopia jest w iCloud razem z alarmami.",
+            "W zakładce Współpraca możesz wysłać dzwonek osobie, z którą jesteś połączony, żeby go pobrała."
+          ],
+          "features": [
+            "Druga osoba dostaje powiadomienie, pobiera dzwonek i może użyć go w alarmie albo jako dźwięku domyślnego."
+          ],
+          "fixes": [
+            "Lista dzwonków, której nie dało się odczytać, nie jest już zastępowana pustą.",
+            "Pliki dzwonków, które są w telefonie, wracają na listę. Usunięty dzwonek zostaje usunięty."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-12",
       "changes": {
         "en": {

@@ -54,16 +54,30 @@ struct PersonalCloudDocument: Codable, Equatable {
     var sentAlarms: [CloudRecord<SentAlarm>]
     var calendarAlarms: [CloudRecord<CalendarAlarm>]
     var settings: PersonalSettings
+    /// Nil on backups saved before ringtones were included. An empty list is a backup that has no ringtones.
+    var customSounds: [CustomSound]? = nil
+    /// Sound ids removed on purpose. Nil on older backups, which must not be treated as "nothing was deleted".
+    var deletedSoundIDs: [String]? = nil
 
     static func merge(local: PersonalCloudDocument, remote: PersonalCloudDocument) -> PersonalCloudDocument {
-        PersonalCloudDocument(
+        let sounds = CustomSoundLibrary.merge(
+            localSounds: local.customSounds ?? [],
+            localDeleted: local.deletedSoundIDs ?? [],
+            remoteSounds: remote.customSounds,
+            remoteDeleted: remote.deletedSoundIDs
+        )
+        let hadSoundFields = local.customSounds != nil || local.deletedSoundIDs != nil
+            || remote.customSounds != nil || remote.deletedSoundIDs != nil
+        return PersonalCloudDocument(
             alarms: CloudLedger.merge(local: local.alarms, remote: remote.alarms),
             groups: CloudLedger.merge(local: local.groups, remote: remote.groups),
             friendGroups: CloudLedger.merge(local: local.friendGroups, remote: remote.friendGroups),
             grants: CloudLedger.merge(local: local.grants, remote: remote.grants),
             sentAlarms: CloudLedger.merge(local: local.sentAlarms, remote: remote.sentAlarms),
             calendarAlarms: CloudLedger.merge(local: local.calendarAlarms, remote: remote.calendarAlarms),
-            settings: PersonalSettings.merging(local.settings, remote.settings)
+            settings: PersonalSettings.merging(local.settings, remote.settings),
+            customSounds: hadSoundFields ? sounds.sounds : nil,
+            deletedSoundIDs: hadSoundFields ? sounds.deletedIDs : nil
         )
     }
 
@@ -78,6 +92,14 @@ struct PersonalCloudDocument: Codable, Equatable {
         if let name = PersonName.nonempty(settings.displayName) {
             copy.profile.displayName = name
         }
+        let sounds = CustomSoundLibrary.merge(
+            localSounds: base.customSounds,
+            localDeleted: base.deletedSoundIDs,
+            remoteSounds: customSounds,
+            remoteDeleted: deletedSoundIDs
+        )
+        copy.customSounds = sounds.sounds
+        copy.deletedSoundIDs = sounds.deletedIDs
         return copy
     }
 
@@ -210,7 +232,9 @@ struct PersonalRevisions: Codable, Equatable {
             grants: records(snapshot.permissions.grants, live: grants, deleted: deletedGrants, id: \.id),
             sentAlarms: records(snapshot.sentAlarms, live: sentAlarms, deleted: deletedSentAlarms, id: \.commandID),
             calendarAlarms: records(snapshot.calendarAlarms, live: calendarAlarms, deleted: deletedCalendarAlarms, id: \.id),
-            settings: settings
+            settings: settings,
+            customSounds: snapshot.customSounds,
+            deletedSoundIDs: snapshot.deletedSoundIDs
         )
     }
 

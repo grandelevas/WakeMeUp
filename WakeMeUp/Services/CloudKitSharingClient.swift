@@ -1267,6 +1267,34 @@ final class CloudKitSharingClient {
             throw PersonalCloudConflict(serverJSON: serverJSON)
         }
     }
+
+    /// Stores one ringtone file on the private personal-library record's zone.
+    /// Uses the existing `WMVoice` / `Audio` asset. No new CloudKit field.
+    func savePersonalSound(file: URL, recordName: String) async throws {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let parentID = CKRecord.ID(recordName: PersonalCloudRecord.name, zoneID: zoneID)
+        try await upsertMedia(
+            file: file,
+            recordName: recordName,
+            assetKey: VoiceAssetField.key,
+            rootID: parentID,
+            database: container.privateCloudDatabase
+        )
+    }
+
+    func fetchPersonalSound(recordName: String) async throws -> URL? {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let recordID = CKRecord.ID(recordName: recordName, zoneID: zoneID)
+        do {
+            let record = try await fetchRecord(recordID, in: container.privateCloudDatabase)
+            return VoiceAssetField.asset(from: record)?.fileURL
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) { return nil }
+            throw error
+        }
+    }
 }
 
 struct PersonalCloudConflict: Error {

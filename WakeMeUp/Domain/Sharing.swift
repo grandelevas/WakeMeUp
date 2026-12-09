@@ -815,6 +815,8 @@ enum CollaborationPause {
         case .upsert:
             guard let alarmID else { return false }
             return alreadyOnPhone.contains(alarmID)
+        case .offerSound:
+            return true
         }
     }
 
@@ -927,6 +929,131 @@ enum RemoteAction: String, Codable, Equatable {
     case cancel
     case setEnabled
     case triggerNow
+    /// A ringtone for the other person to download. It is not an alarm.
+    case offerSound
+}
+
+struct SharedRingtoneOffer: Codable, Equatable, Identifiable {
+    var id: UUID
+    var grantID: UUID
+    var senderName: String
+    var soundID: String
+    var displayName: String
+    /// CloudKit `WMVoice` record for the audio. Nil for a built-in sound, which both phones already have.
+    var recordName: String?
+}
+
+enum SharedRingtone {
+    static func isShareable(_ soundID: String, customSounds: [CustomSound]) -> Bool {
+        if SoundLibraryEdit.isVoiceRecording(soundID) { return false }
+        if SoundCatalog.isBundled(soundID) { return true }
+        return customSounds.contains { $0.id == soundID }
+    }
+
+    static func uploadRecordName(soundID: String, customSounds: [CustomSound]) -> String? {
+        guard SharedAlarmTone.isImported(soundID, customSounds: customSounds) else { return nil }
+        return soundID
+    }
+
+    static func displayName(
+        soundID: String,
+        customSounds: [CustomSound],
+        bundledName: (String) -> String
+    ) -> String {
+        if let custom = customSounds.first(where: { $0.id == soundID }) {
+            let trimmed = custom.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        if let bundled = SoundCatalog.bundled.first(where: { $0.id == soundID }) {
+            let name = bundledName(bundled.localizationKey).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty, name != bundled.localizationKey { return name }
+        }
+        return soundID
+    }
+
+    static func makeCommand(
+        id: UUID = UUID(),
+        grantID: UUID,
+        senderID: UUID,
+        recipientID: UUID,
+        senderName: String,
+        soundID: String,
+        displayName: String,
+        recordName: String?,
+        now: Date
+    ) -> RemoteAlarmCommand {
+        let label = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let alarm = Alarm(
+            id: id,
+            schedule: .wallClock(hour: 0, minute: 0, repeatDays: []),
+            label: label.isEmpty ? soundID : label,
+            soundID: soundID,
+            snoozeEnabled: false,
+            snoozeMinutes: 9,
+            isEnabled: false,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        var command = RemoteAlarmCommand(
+            id: id,
+            grantID: grantID,
+            senderID: senderID,
+            recipientID: recipientID,
+            action: .offerSound,
+            createdAt: now,
+            alarm: alarm,
+            alarmID: nil,
+            enabled: nil
+        )
+        command.soundRecordName = recordName
+        command.senderName = senderName
+        return command
+    }
+
+    static func offer(from command: RemoteAlarmCommand, senderName: String) -> SharedRingtoneOffer? {
+        guard command.action == .offerSound, let alarm = command.alarm else { return nil }
+        guard !SoundLibraryEdit.isVoiceRecording(alarm.soundID) else { return nil }
+        let label = alarm.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let who = senderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SharedRingtoneOffer(
+            id: command.id,
+            grantID: command.grantID,
+            senderName: who,
+            soundID: alarm.soundID,
+            displayName: label.isEmpty ? alarm.soundID : label,
+            recordName: command.soundRecordName
+        )
+    }
+
+    static func incoming(
+        commands: [RemoteAlarmCommand],
+        profileID: UUID,
+        grant: ShareGrant,
+        existingIDs: Set<UUID>,
+        applied: Set<UUID>
+    ) -> [SharedRingtoneOffer] {
+        commands.compactMap { command in
+            guard command.action == .offerSound else { return nil }
+            guard IncomingCommandPolicy.shouldApply(command: command, profileID: profileID) else { return nil }
+            guard !existingIDs.contains(command.id), !applied.contains(command.id) else { return nil }
+            return offer(from: command, senderName: PersonName.senderName(command: command, grant: grant))
+        }
+    }
+
+    static func notice(sender: String, soundName: String) -> String {
+        let who = sender.isEmpty ? String(localized: "sharing.someone") : sender
+        return String(format: String(localized: "sharing.ringtone.arrived"), who, soundName)
+    }
+
+    /// A built-in sound is already in the catalog, so accepting it adds nothing.
+    /// An imported file is added once, under the sender's sound id.
+    static func afterAccept(sounds: [CustomSound], installed: CustomSound?) -> [CustomSound] {
+        guard let installed else { return sounds }
+        if sounds.contains(where: { $0.id == installed.id }) { return sounds }
+        return sounds + [installed]
+    }
 }
 
 struct RemoteAlarmCommand: Codable, Equatable, Identifiable {
@@ -1178,6 +1305,8 @@ enum RemoteCommandApplier {
             if enabled, let current = library.alarm(alarmID) {
                 library.upsert(OneTimeAlarmExpiry.armed(current, now: .now, calendar: .current))
             }
+        case .offerSound:
+            return
         }
     }
 }

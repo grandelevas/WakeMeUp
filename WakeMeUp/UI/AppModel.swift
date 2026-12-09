@@ -121,6 +121,8 @@ final class AppModel {
     private var wakeCheck: Task<Void, Never>?
     private var publishingWake = false
     private var wakePublishAgain = false
+    private var acceptingOffers: Set<UUID> = []
+    private var protectedDataObserver: NSObjectProtocol?
 
     var ownName: String {
         let stored = ownNames.load()
@@ -143,6 +145,7 @@ final class AppModel {
     var simulatedFriend: Participant? { snapshot.simulatedFriend }
     var grants: [ShareGrant] { snapshot.permissions.grants }
     var customSounds: [CustomSound] { snapshot.customSounds }
+    var soundOffers: [SharedRingtoneOffer] { snapshot.soundOffers }
     var calendarAlarms: [CalendarAlarm] { snapshot.calendarAlarms }
     var napMinutes: Int = NapSettings.defaultMinutes
     var napSoundID: String = SoundCatalog.defaultID
@@ -181,17 +184,25 @@ final class AppModel {
         napSession = NapSessionStore.load(from: .standard, now: .now)
         let screenshot = screenshot ?? LaunchConfiguration.seedDemo
         suppressPermissionBanner = screenshot
-        let loaded = store.load() ?? LibrarySnapshot.empty(
-            profile: Participant(id: UUID(), displayName: "")
-        )
+        let loaded = store.load()
         if screenshot && LaunchConfiguration.storeScreenshots {
             DemoMedia.install()
             snapshot = DemoData.storeSnapshot()
         } else if screenshot {
             snapshot = DemoData.make()
         } else {
-            snapshot = loaded
-            restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: loaded, demo: false)
+            switch loaded {
+            case .loaded(let library):
+                snapshot = library
+                restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: library, demo: false)
+            case .missing:
+                let empty = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
+                snapshot = empty
+                restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: empty, demo: false)
+            case .unreadable:
+                snapshot = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
+                restoringFromICloud = false
+            }
         }
         coordinator = AlarmCoordinator()
         if let explicitCloudKit {
@@ -202,13 +213,11 @@ final class AppModel {
             cloudKit = nil
         }
         if !screenshot {
-            restoreOwnName()
-            let customIDs = Set(snapshot.customSounds.map(\.id))
-            let resolved = DefaultAlarmSound.resolved(defaultAlarmSoundID, availableCustomIDs: customIDs)
-            if resolved != defaultAlarmSoundID {
-                defaultAlarmSoundID = resolved
-                DefaultAlarmSound.setSoundID(resolved, in: .standard)
+            if store.canPersist {
+                recoverOrphanRingtones()
+                restoreOwnName()
             }
+            watchProtectedData()
         }
         AppRuntime.model = self
         Task {
@@ -250,8 +259,14 @@ final class AppModel {
 
     func start() async {
         guard !started else { return }
+        guard !suppressPermissionBanner else {
+            started = true
+            return
+        }
+        if !store.canPersist {
+            guard reloadSavedLibrary() else { return }
+        }
         started = true
-        guard !suppressPermissionBanner else { return }
         update { $0.permissions.removeUnsharedInvites() }
         dropSelfAuthoredAlarms()
         await removeNapsFromAlarmList()
@@ -632,6 +647,9 @@ final class AppModel {
         guard snapshot.customSounds.contains(where: { $0.id == soundID }) else { return }
         update {
             $0.customSounds = SoundLibraryEdit.removed($0.customSounds, id: soundID)
+            if !$0.deletedSoundIDs.contains(where: { $0.caseInsensitiveCompare(soundID) == .orderedSame }) {
+                $0.deletedSoundIDs.append(soundID)
+            }
             $0.library.alarms = SoundLibraryEdit.clearing(soundID, in: $0.library.alarms)
             for index in $0.sentAlarms.indices where $0.sentAlarms[index].alarm.soundID == soundID {
                 $0.sentAlarms[index].alarm.soundID = SoundCatalog.defaultID
@@ -926,6 +944,9 @@ final class AppModel {
     }
 
     func refreshRemote() async {
+        if !store.canPersist {
+            guard reloadSavedLibrary() else { return }
+        }
         guard let cloudKit else { return }
         if refreshing {
             refreshAgain = true
@@ -983,12 +1004,31 @@ final class AppModel {
             let alreadyOnPhone = Set(library.alarms.map(\.id))
             var acknowledged: [UUID] = []
             var newSounds: [CustomSound] = []
+            var ringtoneOffers: [SharedRingtoneOffer] = []
             for command in decision.apply {
                 var command = command
                 let mine = snapshot.profile.id
                 guard IncomingCommandPolicy.shouldApply(command: command, profileID: mine) else {
                     remoteLog.error("skip command \(command.id.uuidString, privacy: .public) reason=own-outgoing")
                     AlarmScheduleLog.append("command \(command.id.uuidString) skipped own-outgoing")
+                    applied.append(command.id)
+                    continue
+                }
+                if command.action == .offerSound {
+                    guard updated.state == .active else { continue }
+                    let existing = Set(snapshot.soundOffers.map(\.id)).union(ringtoneOffers.map(\.id))
+                    let offers = SharedRingtone.incoming(
+                        commands: [command],
+                        profileID: mine,
+                        grant: updated,
+                        existingIDs: existing,
+                        applied: Set(applied)
+                    )
+                    if let offer = offers.first {
+                        ringtoneOffers.append(offer)
+                        notices.append(SharedRingtone.notice(sender: offer.senderName, soundName: offer.displayName))
+                    }
+                    acknowledged.append(command.id)
                     applied.append(command.id)
                     continue
                 }
@@ -1115,6 +1155,9 @@ final class AppModel {
                 }
                 for sound in newSounds where !$0.customSounds.contains(where: { $0.id == sound.id }) {
                     $0.customSounds.append(sound)
+                }
+                for offer in ringtoneOffers where !$0.soundOffers.contains(where: { $0.id == offer.id }) {
+                    $0.soundOffers.append(offer)
                 }
                 for index in $0.sentAlarms.indices {
                     guard let latest = $0.sentAlarms[index].latestCommandID, acked.contains(latest) else { continue }
@@ -1324,6 +1367,114 @@ final class AppModel {
         }
         update { $0.friendGroups = updated }
         return true
+    }
+
+    func sendRingtone(soundID: String, grantID: UUID) async {
+        guard store.canPersist else { return }
+        guard SharedRingtone.isShareable(soundID, customSounds: snapshot.customSounds) else { return }
+        guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
+        let writingAsOwner = grant.owner.id == snapshot.profile.id
+        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return }
+        if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
+            return
+        }
+        let displayName = SharedRingtone.displayName(soundID: soundID, customSounds: snapshot.customSounds) { key in
+            Bundle.main.localizedString(forKey: key, value: key, table: nil)
+        }
+        var recordName: String?
+        if let uploadName = SharedRingtone.uploadRecordName(soundID: soundID, customSounds: snapshot.customSounds) {
+            let filename = SharedAlarmTone.ringingFilename(soundID: uploadName, customSounds: snapshot.customSounds) ?? "\(uploadName).caf"
+            guard let directory = try? SoundFiles.librarySoundsDirectory() else {
+                report(summary: String(localized: "sharing.ringtone.sendFailed"))
+                return
+            }
+            let url = directory.appendingPathComponent(filename)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                AlarmScheduleLog.append("ringtone share upload \(uploadName) \(filename) missing")
+                report(summary: String(localized: "sharing.ringtone.sendFailed"))
+                return
+            }
+            do {
+                try await cloudKit.saveVoice(file: url, recordName: uploadName, grant: grant, asOwner: writingAsOwner)
+                recordName = uploadName
+                AlarmScheduleLog.append("ringtone share upload \(uploadName) \(filename) ok")
+            } catch {
+                AlarmScheduleLog.append("ringtone share upload \(uploadName) failed: \(error.localizedDescription)")
+                report(
+                    summary: String(localized: "sharing.ringtone.sendFailed"),
+                    detail: CloudKitErrorText.userFacingDetail(for: error) ?? ""
+                )
+                return
+            }
+        }
+        let senderName = PersonName.nonempty(snapshot.profile.displayName) ?? ""
+        var command = SharedRingtone.makeCommand(
+            grantID: grant.id,
+            senderID: snapshot.profile.id,
+            recipientID: recipientID,
+            senderName: senderName,
+            soundID: soundID,
+            displayName: displayName,
+            recordName: recordName,
+            now: .now
+        )
+        command.senderUserRecordName = await cloudKit.currentUserRecordName()
+        do {
+            if writingAsOwner {
+                guard grant.state == .active, grant.grantee?.id == recipientID else {
+                    throw PermissionError.notAllowed
+                }
+            } else {
+                _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: recipientID)
+            }
+            try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
+            statusNoticeTitle = String(localized: "sharing.sendRingtone")
+            statusNotice = String(localized: "sharing.ringtone.sent")
+            AlarmScheduleLog.append("ringtone share sent \(soundID) to \(recipientID.uuidString)")
+        } catch {
+            unreachableGrantIDs.insert(grantID)
+            reportCloud(error)
+        }
+    }
+
+    func acceptRingtone(_ id: UUID) async {
+        guard acceptingOffers.insert(id).inserted else { return }
+        defer { acceptingOffers.remove(id) }
+        guard let offer = snapshot.soundOffers.first(where: { $0.id == id }) else { return }
+        if SoundCatalog.isBundled(offer.soundID) || offer.recordName == nil {
+            update { $0.soundOffers.removeAll { $0.id == id } }
+            statusNoticeTitle = String(localized: "sharing.sendRingtone")
+            statusNotice = String(localized: "sharing.ringtone.bundledReady")
+            return
+        }
+        guard let recordName = offer.recordName, let cloudKit, let grant = snapshot.permissions.grant(id: offer.grantID) else {
+            report(summary: String(localized: "sharing.ringtone.failed"))
+            return
+        }
+        let asOwner = grant.owner.id == snapshot.profile.id
+        do {
+            guard let file = try await cloudKit.voiceFile(named: recordName, grant: grant, asOwner: asOwner) else {
+                throw VoiceFileError.empty
+            }
+            let sound = try SharedToneFiles.install(from: file, soundID: offer.soundID, displayName: offer.displayName)
+            update {
+                $0.customSounds = SharedRingtone.afterAccept(sounds: $0.customSounds, installed: sound)
+                $0.deletedSoundIDs.removeAll { $0.caseInsensitiveCompare(sound.id) == .orderedSame }
+                $0.soundOffers.removeAll { $0.id == id }
+            }
+            let bytes = SoundFiles.previewURL(for: sound.id, customSounds: [sound]).map { VoiceFileCheck.byteCount(at: $0) } ?? 0
+            AlarmScheduleLog.append("ringtone share saved \(sound.filename) size \(bytes)")
+            statusNoticeTitle = String(localized: "sharing.sendRingtone")
+            statusNotice = String(localized: "sharing.ringtone.added")
+        } catch {
+            AlarmScheduleLog.append("ringtone share download \(recordName) failed: \(error.localizedDescription)")
+            report(summary: String(localized: "sharing.ringtone.failed"), detail: error.localizedDescription)
+        }
+    }
+
+    func declineRingtone(_ id: UUID) {
+        guard snapshot.soundOffers.contains(where: { $0.id == id }) else { return }
+        update { $0.soundOffers.removeAll { $0.id == id } }
     }
 
     func sendToPhone(
@@ -2203,6 +2354,101 @@ final class AppModel {
         }
     }
 
+    private func reloadSavedLibrary() -> Bool {
+        switch store.load() {
+        case .loaded(let loaded):
+            snapshot = loaded
+            restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: loaded, demo: false)
+            recoverOrphanRingtones()
+            restoreOwnName()
+            return true
+        case .missing:
+            if snapshot.profile.displayName.isEmpty && snapshot.library.alarms.isEmpty {
+                snapshot = LibrarySnapshot.empty(profile: Participant(id: UUID(), displayName: ""))
+            }
+            restoringFromICloud = PersonalCloudAvailability.shouldBlockForRestore(snapshot: snapshot, demo: false)
+            recoverOrphanRingtones()
+            restoreOwnName()
+            return true
+        case .unreadable:
+            return false
+        }
+    }
+
+    private func recoverOrphanRingtones() {
+        guard store.canPersist, let directory = try? SoundFiles.librarySoundsDirectory() else { return }
+        let found = OrphanRingtoneRecovery.sounds(
+            filenames: PersonalSoundFiles.filenames(in: directory),
+            existing: snapshot.customSounds,
+            deletedIDs: snapshot.deletedSoundIDs,
+            recoveredName: String(localized: "sound.recovered")
+        )
+        guard !found.isEmpty else { return }
+        update { $0.customSounds.append(contentsOf: found) }
+        AlarmScheduleLog.append("recovered \(found.count) ringtone files")
+    }
+
+    private func watchProtectedData() {
+        guard protectedDataObserver == nil else { return }
+        protectedDataObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                await self?.start()
+            }
+        }
+    }
+
+    /// Keeps a custom default that is not on the phone yet until a backup has been read.
+    /// After that, a missing ringtone falls back to the built-in sound and that choice is what gets backed up.
+    private func settleDefaultSound(backupKnown: Bool) {
+        guard store.canPersist else { return }
+        let resolved = DefaultSoundRestore.resolved(
+            stored: defaultAlarmSoundID,
+            customIDs: Set(snapshot.customSounds.map(\.id)),
+            backupKnown: backupKnown
+        )
+        guard resolved != defaultAlarmSoundID else { return }
+        defaultAlarmSoundID = resolved
+        DefaultAlarmSound.setSoundID(resolved, in: .standard)
+        if backupKnown {
+            notePersonalSettingsChanged()
+        }
+    }
+
+    private func syncPersonalSoundFiles() async {
+        guard let cloudKit, store.canPersist else { return }
+        guard let directory = try? SoundFiles.librarySoundsDirectory() else { return }
+        var remembered = PersonalSoundUploadMemory.load(from: .standard)
+        for sound in snapshot.customSounds {
+            for asset in PersonalSoundBackup.assets(for: sound) {
+                let destination = directory.appendingPathComponent(asset.filename)
+                let bytes = VoiceFileCheck.byteCount(at: destination)
+                if bytes > 0 {
+                    guard PersonalSoundBackup.needsUpload(recordName: asset.recordName, bytes: bytes, remembered: remembered) else { continue }
+                    do {
+                        try await cloudKit.savePersonalSound(file: destination, recordName: asset.recordName)
+                        remembered[asset.recordName] = bytes
+                        PersonalSoundUploadMemory.save(remembered, to: .standard)
+                        AlarmScheduleLog.append("personal tone upload \(asset.recordName) \(bytes)")
+                    } catch {
+                        AlarmScheduleLog.append("personal tone upload \(asset.recordName) failed: \(error.localizedDescription)")
+                    }
+                } else {
+                    do {
+                        guard let file = try await cloudKit.fetchPersonalSound(recordName: asset.recordName) else { continue }
+                        try PersonalSoundFiles.install(filename: asset.filename, from: file, in: directory)
+                        AlarmScheduleLog.append("personal tone download \(asset.recordName) \(asset.filename)")
+                    } catch {
+                        AlarmScheduleLog.append("personal tone download \(asset.recordName) failed: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
     private func restoreOwnName() {
         if ownNames.load().isEmpty, let legacy = PersonName.nonempty(snapshot.profile.displayName) {
             ownNames.save(legacy)
@@ -2331,6 +2577,7 @@ final class AppModel {
     }
 
     private func update(_ body: (inout LibrarySnapshot) -> Void) {
+        guard store.canPersist else { return }
         let previous = snapshot
         var copy = snapshot
         body(&copy)
@@ -2361,12 +2608,19 @@ final class AppModel {
     }
 
     private func syncPersonalCloud() async {
-        guard AppConfig.activatesCloudKit, let cloudKit else { return }
+        guard store.canPersist else { return }
+        guard AppConfig.activatesCloudKit, let cloudKit else {
+            settleDefaultSound(backupKnown: true)
+            return
+        }
         do {
             let remote = try await cloudKit.fetchPersonalJSON()
             try await mergePersonalCloud(remoteJSON: remote, cloudKit: cloudKit, allowRetry: true)
+            await syncPersonalSoundFiles()
+            settleDefaultSound(backupKnown: true)
             iCloudNotice = nil
         } catch {
+            settleDefaultSound(backupKnown: false)
             iCloudNotice = String(localized: "icloud.unavailable")
         }
     }
@@ -2406,6 +2660,8 @@ final class AppModel {
             snapshot.permissions.grants = fresh.permissions.grants
             snapshot.sentAlarms = fresh.sentAlarms
             snapshot.calendarAlarms = fresh.calendarAlarms
+            snapshot.customSounds = fresh.customSounds
+            snapshot.deletedSoundIDs = fresh.deletedSoundIDs
             snapshot.profile.displayName = fresh.profile.displayName
             if adoptProfile {
                 snapshot.profile.id = document.settings.profileID
@@ -2414,6 +2670,7 @@ final class AppModel {
         PersonalSettingsStore.apply(document.settings, defaults: .standard)
         speakTime = document.settings.speakTime
         defaultAlarmSoundID = document.settings.defaultSoundID
+        DefaultAlarmSound.setSoundID(document.settings.defaultSoundID, in: .standard)
         defaultSnoozeMinutes = document.settings.snoozeMinutes
         napMinutes = document.settings.napMinutes
         napSoundID = document.settings.napSoundID
