@@ -19,6 +19,10 @@ struct AlarmKitAttempt: Equatable {
     var defaultSoundError: String?
     /// The filename AlarmKit accepted. Nil when nothing was scheduled.
     var scheduledSound: String? = nil
+    /// The registration was left in place. Cancelling it to schedule this minute would ring again.
+    var keptExistingRegistration: Bool = false
+    /// Stop already ended this occurrence, so nothing was registered.
+    var skippedOccurrence: Bool = false
 }
 
 @MainActor
@@ -67,14 +71,8 @@ final class AlarmKitEngine {
             alarmLog.error("AlarmKit schedule skipped; authorization is \(String(describing: permission), privacy: .public)")
             return AlarmKitAttempt(permission: permission, namedSoundError: nil, defaultSoundError: nil)
         }
-        if alertingIDs()?.contains(alarm.id) == true {
-            AlarmScheduleLog.append("left \(alarm.id.uuidString) alerting; a refresh does not cancel a ringing alarm")
-            let sound = AlarmScheduleMemory.sound(for: alarm.id)
-            return AlarmKitAttempt(permission: .authorized, namedSoundError: nil, defaultSoundError: nil, scheduledSound: sound ?? "alerting")
-        }
-        if AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: scheduledIDs()?.contains(alarm.id) == true) {
-            cancel(id: alarm.id)
-            AlarmScheduleLog.append("cancelled \(alarm.id.uuidString) before scheduling \(soundOverride ?? "catalog"). AlarmKit error 0 is a second schedule of an id that is already registered.")
+        if case .done(let attempt) = gate(alarm) {
+            return attempt
         }
         let fallback = SoundFiles.alarmKitName(for: alarm.soundID, customSounds: customSounds)
         let filename = AlarmKitSoundGuard.filename(
@@ -90,11 +88,14 @@ final class AlarmKitEngine {
         switch choice {
         case .named(let name):
             do {
-                try await submit(alarm, sound: .named(name))
+                let attempt = try await finishScheduling(alarm, sound: .named(name), scheduledSound: name)
+                if attempt.keptExistingRegistration || attempt.skippedOccurrence {
+                    return attempt
+                }
                 alarmLog.info("Scheduled AlarmKit alarm \(alarm.id.uuidString, privacy: .public) with \(name, privacy: .public)")
                 AlarmScheduleMemory.remember(alarm.id, sound: name)
                 AlarmScheduleLog.append("scheduled \(alarm.id.uuidString) sound \(name)")
-                return AlarmKitAttempt(permission: .authorized, namedSoundError: nil, defaultSoundError: nil, scheduledSound: name)
+                return attempt
             } catch {
                 let namedError = error.localizedDescription
                 alarmLog.error("AlarmKit sound \(name, privacy: .public) failed: \(namedError, privacy: .public)")
@@ -120,11 +121,19 @@ final class AlarmKitEngine {
         namedError: String
     ) async -> AlarmKitAttempt {
         do {
-            try await submit(alarm, sound: .default)
+            let attempt = try await finishScheduling(alarm, sound: .default, scheduledSound: "default")
+            if attempt.keptExistingRegistration || attempt.skippedOccurrence {
+                return attempt
+            }
             alarmLog.info("Scheduled AlarmKit alarm \(alarm.id.uuidString, privacy: .public) with the system sound")
             AlarmScheduleMemory.remember(alarm.id, sound: "default")
             AlarmScheduleLog.append("scheduled \(alarm.id.uuidString) system sound after \(namedError)")
-            return AlarmKitAttempt(permission: .authorized, namedSoundError: namedError, defaultSoundError: nil, scheduledSound: "default")
+            return AlarmKitAttempt(
+                permission: .authorized,
+                namedSoundError: namedError,
+                defaultSoundError: nil,
+                scheduledSound: "default"
+            )
         } catch {
             let message = error.localizedDescription
             alarmLog.error("AlarmKit system sound failed: \(message, privacy: .public)")
@@ -132,11 +141,150 @@ final class AlarmKitEngine {
         }
     }
 
+    private enum StopGate {
+        case done(AlarmKitAttempt)
+        case proceed(Date?)
+    }
+
+    /// Reads Stop again immediately before registering. The intent writes the ledger on another thread while this runs.
+    private func gate(_ alarm: Alarm) -> StopGate {
+        switch AlarmStopSchedule.action(
+            alarm: alarm,
+            now: .now,
+            calendar: .current,
+            registered: scheduledIDs()?.contains(alarm.id) == true,
+            alerting: alertingIDs()?.contains(alarm.id) == true,
+            countingDown: countingDownIDs()?.contains(alarm.id) == true,
+            stopped: AlarmStopLedger.contains(alarm.id),
+            armedThisMinute: AlarmStopLedger.armedImmediately(alarm.id)
+        ) {
+        case .leave:
+            return .done(leftInPlace(alarm))
+        case .drop:
+            return .done(skipOccurrence(alarm))
+        case .schedule(let fixed):
+            return .proceed(fixed)
+        }
+    }
+
+    private func leftInPlace(_ alarm: Alarm) -> AlarmKitAttempt {
+        let sound = AlarmScheduleMemory.sound(for: alarm.id)
+        AlarmScheduleLog.append("left \(alarm.id.uuidString) registered; scheduling this minute again would ring")
+        return AlarmKitAttempt(
+            permission: .authorized,
+            namedSoundError: nil,
+            defaultSoundError: nil,
+            scheduledSound: sound ?? "left",
+            keptExistingRegistration: true
+        )
+    }
+
+    private func skipOccurrence(_ alarm: Alarm) -> AlarmKitAttempt {
+        if alertingIDs()?.contains(alarm.id) == true {
+            stop(id: alarm.id)
+        }
+        cancel(id: alarm.id)
+        AlarmStopLedger.clearImmediateArm(alarm.id)
+        AlarmScheduleLog.append("skipped \(alarm.id.uuidString) so Stop does not start it again")
+        return AlarmKitAttempt(
+            permission: .authorized,
+            namedSoundError: nil,
+            defaultSoundError: nil,
+            skippedOccurrence: true
+        )
+    }
+
+    /// Registers unless Stop landed while the sound was chosen. A schedule for this minute is undone if Stop is already recorded.
+    private func finishScheduling(
+        _ alarm: Alarm,
+        sound: AlertConfiguration.AlertSound,
+        scheduledSound: String
+    ) async throws -> AlarmKitAttempt {
+        let fixed: Date?
+        switch gate(alarm) {
+        case .done(let attempt):
+            return attempt
+        case .proceed(let override):
+            fixed = override
+        }
+        if alertingIDs()?.contains(alarm.id) == true {
+            stop(id: alarm.id)
+        }
+        if AlarmReschedule.mustCancelBeforeSchedule(alreadyRegistered: scheduledIDs()?.contains(alarm.id) == true) {
+            cancel(id: alarm.id)
+            AlarmScheduleLog.append("cancelled \(alarm.id.uuidString) before scheduling \(scheduledSound). AlarmKit error 0 is a second schedule of an id that is already registered.")
+        }
+        let immediate = fixed == nil && AlarmStopSchedule.wouldAlertImmediately(alarm, now: .now, calendar: .current)
+        if immediate {
+            AlarmStopLedger.noteImmediateArm(alarm.id)
+        } else {
+            AlarmStopLedger.clearImmediateArm(alarm.id)
+        }
+        try await submit(alarm, sound: sound, fixedOverride: fixed)
+        if immediate {
+            await undoImmediateIfStopped(alarm, sound: sound)
+        }
+        if immediate, AlarmStopLedger.contains(alarm.id), scheduledIDs()?.contains(alarm.id) != true {
+            return AlarmKitAttempt(
+                permission: .authorized,
+                namedSoundError: nil,
+                defaultSoundError: nil,
+                skippedOccurrence: true
+            )
+        }
+        return AlarmKitAttempt(
+            permission: .authorized,
+            namedSoundError: nil,
+            defaultSoundError: nil,
+            scheduledSound: scheduledSound
+        )
+    }
+
+    /// Stop can land while `schedule(id:)` is in flight. A one-shot is removed. A repeat that has not alerted yet is moved to the following occurrence.
+    private func undoImmediateIfStopped(_ alarm: Alarm, sound: AlertConfiguration.AlertSound) async {
+        guard AlarmStopLedger.contains(alarm.id) else { return }
+        guard AlarmStopSchedule.wouldAlertImmediately(alarm, now: .now, calendar: .current) else { return }
+        guard let state = state(of: alarm.id) else {
+            AlarmStopLedger.clearImmediateArm(alarm.id)
+            return
+        }
+        switch state {
+        case .alerting:
+            stop(id: alarm.id)
+            AlarmStopLedger.clearImmediateArm(alarm.id)
+            AlarmScheduleLog.append("stopped restart of \(alarm.id.uuidString)")
+        case .scheduled:
+            cancel(id: alarm.id)
+            AlarmStopLedger.clearImmediateArm(alarm.id)
+            guard OneTimeAlarmExpiry.isRepeating(alarm.schedule),
+                  let next = AlarmStopSchedule.nextOccurrence(alarm: alarm, after: .now, calendar: .current) else {
+                AlarmScheduleLog.append("removed restart of \(alarm.id.uuidString)")
+                return
+            }
+            do {
+                try await submit(alarm, sound: sound, fixedOverride: next)
+                AlarmScheduleLog.append("armed next occurrence of \(alarm.id.uuidString)")
+            } catch {
+                AlarmScheduleLog.append("next occurrence of \(alarm.id.uuidString) failed: \(error.localizedDescription)")
+            }
+        case .countdown, .paused:
+            AlarmStopLedger.clearImmediateArm(alarm.id)
+        @unknown default:
+            break
+        }
+    }
+
+    private func state(of id: UUID) -> SystemAlarm.State? {
+        guard let alarms = try? manager.alarms else { return nil }
+        return alarms.first { $0.id == id }?.state
+    }
+
     private func submit(
         _ alarm: Alarm,
-        sound: AlertConfiguration.AlertSound
+        sound: AlertConfiguration.AlertSound,
+        fixedOverride: Date? = nil
     ) async throws {
-        let configuration = makeConfiguration(for: alarm, sound: sound)
+        let configuration = makeConfiguration(for: alarm, sound: sound, fixedOverride: fixedOverride)
         _ = try await manager.schedule(id: alarm.id, configuration: configuration)
     }
 
@@ -204,6 +352,8 @@ final class AlarmKitEngine {
     func cancelChain(of id: UUID, stopParent: Bool) {
         let parent = SpokenTimeFamily.parent(of: id) ?? id
         if stopParent {
+            // Only a real Stop. A snooze also leaves the alerting state, and that must not count as Stop.
+            AlarmStopLedger.record(parent)
             stop(id: parent)
         }
         RepeatSuppression.record(parent)
@@ -271,7 +421,8 @@ final class AlarmKitEngine {
 
     private func makeConfiguration(
         for alarm: Alarm,
-        sound: AlertConfiguration.AlertSound
+        sound: AlertConfiguration.AlertSound,
+        fixedOverride: Date? = nil
     ) -> AlarmManager.AlarmConfiguration<WakeMeUpAlarmMetadata> {
         let title = alarm.label.isEmpty ? String(localized: "alarm.defaultLabel") : alarm.label
         let localizedTitle = LocalizedStringResource(stringLiteral: title)
@@ -354,7 +505,7 @@ final class AlarmKitEngine {
         }()
         return AlarmManager.AlarmConfiguration(
             countdownDuration: countdown,
-            schedule: systemSchedule(for: alarm),
+            schedule: systemSchedule(for: alarm, fixedOverride: fixedOverride),
             attributes: attributes,
             stopIntent: SpeakTimeOnStopIntent(alarmID: alarm.id.uuidString),
             secondaryIntent: intent,
@@ -362,7 +513,10 @@ final class AlarmKitEngine {
         )
     }
 
-    private func systemSchedule(for alarm: Alarm) -> SystemAlarm.Schedule {
+    private func systemSchedule(for alarm: Alarm, fixedOverride: Date? = nil) -> SystemAlarm.Schedule {
+        if let fixedOverride {
+            return .fixed(fixedOverride)
+        }
         if let fixed = AlarmSystemSchedule.fixedDate(for: alarm) {
             return .fixed(fixed)
         }
@@ -654,6 +808,10 @@ final class AlarmCoordinator {
                 overrideDuration: duration,
                 replaceAttempt: true
             )
+            if attempt.keptExistingRegistration || attempt.skippedOccurrence {
+                AlarmScheduleLog.append("replace skipped for \(alarm.id.uuidString); the ringing minute stays as it is")
+                continue
+            }
             let spokenHeld = attempt.scheduledSound == name && attempt.namedSoundError == nil && attempt.permission == .authorized
             let stillThere = alarmKit.scheduledIDs()?.contains(alarm.id) ?? false
             if spokenHeld && stillThere {
@@ -678,6 +836,8 @@ final class AlarmCoordinator {
         let present = alarmKit.scheduledIDs()
         let heal = AlarmPresence.missing(enabled: alarms.filter(\.isEnabled).map(\.id), present: present)
         var scheduleIDs = AlarmScheduleHeal.ids(changed: plan.schedule, missing: heal)
+        // Every enabled alarm is offered a schedule, so one AlarmKit lost still rings.
+        // An alarm already registered for the minute that is ringing is left alone. Cancelling it schedules that minute again.
         for alarm in alarms where alarm.isEnabled && !scheduleIDs.contains(alarm.id) {
             scheduleIDs.append(alarm.id)
         }
@@ -748,6 +908,20 @@ final class AlarmCoordinator {
 
     func scheduledAlarmInfo() -> [ScheduledAlarmInfo] {
         alarmKit.scheduledDescriptions()
+    }
+
+    func scheduledIDs() -> Set<UUID>? {
+        alarmKit.scheduledIDs()
+    }
+
+    /// After Stop, put a repeating alarm back on its next occurrence, or remove a one-shot that was registered again.
+    func correctAfterStop(_ alarm: Alarm) async {
+        _ = await alarmKit.schedule(alarm, customSounds: lastCustomSounds)
+    }
+
+    func cancelPrimary(_ id: UUID) {
+        alarmKit.stop(id: id)
+        alarmKit.cancel(id: id)
     }
 
     func countingDownIDs() -> Set<UUID>? {

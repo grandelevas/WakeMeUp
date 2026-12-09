@@ -3002,8 +3002,8 @@ final class ListHygieneTests: XCTestCase {
         )
         XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["Past", "Soon", "Daily", "Once"]))
         XCTAssertEqual(result.alarms.first { $0.label == "Past" }?.isEnabled, false)
-        XCTAssertEqual(result.alarms.first { $0.label == "Once" }?.isEnabled, true)
-        XCTAssertNil(result.alarms.first { $0.label == "Once" }?.firesOnceAt)
+        XCTAssertEqual(result.alarms.first { $0.label == "Once" }?.isEnabled, false)
+        XCTAssertEqual(result.alarms.first { $0.label == "Once" }?.firesOnceAt, once.firesOnceAt)
         XCTAssertEqual(result.alarms.first { $0.label == "Soon" }?.isEnabled, true)
         XCTAssertEqual(result.alarms.first { $0.label == "Daily" }?.isEnabled, true)
         XCTAssertEqual(result.sent.map(\.alarm.label), ["Past"])
@@ -3017,6 +3017,29 @@ final class ListHygieneTests: XCTestCase {
             keepAwake: [once.id]
         )
         XCTAssertEqual(ringing.alarms.first?.isEnabled, true)
+        let stillArmed = OneTimeAlarmExpiry.partition(
+            alarms: [once],
+            sent: [],
+            now: now,
+            calendar: calendar,
+            rungIDs: [],
+            stillScheduled: [once.id]
+        )
+        XCTAssertEqual(stillArmed.alarms.first?.isEnabled, true)
+        var staleDay = once
+        staleDay.id = UUID()
+        staleDay.label = "Stale"
+        staleDay.firesOnceAt = now.addingTimeInterval(-86_400)
+        staleDay.isEnabled = true
+        let stale = OneTimeAlarmExpiry.partition(
+            alarms: [staleDay],
+            sent: [],
+            now: now,
+            calendar: calendar,
+            rungIDs: []
+        )
+        XCTAssertEqual(stale.alarms.first?.isEnabled, true)
+        XCTAssertNil(stale.alarms.first?.firesOnceAt)
         let stopped = OneTimeAlarmExpiry.partition(
             alarms: [soon],
             sent: [],
@@ -3115,9 +3138,8 @@ final class ListHygieneTests: XCTestCase {
             calendar: calendar,
             rungIDs: []
         )
-        XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["From Akhi", "Later", "Weekly", "Mine"]))
-        XCTAssertNil(result.alarms.first { $0.label == "From Akhi" }?.firesOnceAt)
-        XCTAssertEqual(result.alarms.first { $0.label == "From Akhi" }?.isEnabled, true)
+        XCTAssertEqual(Set(result.alarms.map(\.label)), Set(["Later", "Weekly", "Mine"]))
+        XCTAssertNil(result.alarms.first { $0.label == "From Akhi" })
         XCTAssertEqual(result.alarms.first { $0.label == "Mine" }?.isEnabled, false)
         XCTAssertEqual(result.sent.count, 1)
         XCTAssertEqual(result.sent.first?.alarm.isEnabled, true)
@@ -5251,6 +5273,253 @@ final class FriendGroupWakeAndRemovalTests: XCTestCase {
             wakeGrantID: nil,
             hostedGrantID: hosted,
             isPending: pending
+        )
+    }
+}
+
+final class AlarmStopScheduleTests: XCTestCase {
+    private var calendar: Calendar!
+
+    override func setUp() {
+        super.setUp()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.locale = Locale(identifier: "en_US_POSIX")
+        self.calendar = calendar
+    }
+
+    func testStopLeavesARepeatingAlarmThatIsAlreadyWaitingForItsNextDay() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let alarm = alarm(hour: 10, minute: 0, days: [.wednesday])
+        let action = AlarmStopSchedule.action(
+            alarm: alarm,
+            now: now,
+            calendar: calendar,
+            registered: true,
+            alerting: false,
+            countingDown: false,
+            stopped: true,
+            armedThisMinute: false
+        )
+        XCTAssertEqual(action, .leave)
+    }
+
+    func testStopDoesNotScheduleAOneShotAgain() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let own = alarm(hour: 10, minute: 0, days: [])
+        let friend = alarm(
+            hour: 10,
+            minute: 0,
+            days: [],
+            origin: .remote(senderID: UUID(), senderName: "Akhi", commandID: UUID())
+        )
+        for alarm in [own, friend] {
+            let missing = AlarmStopSchedule.action(
+                alarm: alarm,
+                now: now,
+                calendar: calendar,
+                registered: false,
+                alerting: false,
+                countingDown: false,
+                stopped: true,
+                armedThisMinute: false
+            )
+            XCTAssertEqual(missing, .drop)
+            let restart = AlarmStopSchedule.action(
+                alarm: alarm,
+                now: now,
+                calendar: calendar,
+                registered: true,
+                alerting: true,
+                countingDown: false,
+                stopped: true,
+                armedThisMinute: true
+            )
+            XCTAssertEqual(restart, .drop)
+        }
+    }
+
+    func testAStoppedRepeatThatWasArmedAgainMovesToTheFollowingOccurrence() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let alarm = alarm(hour: 10, minute: 0, days: [.wednesday])
+        let action = AlarmStopSchedule.action(
+            alarm: alarm,
+            now: now,
+            calendar: calendar,
+            registered: true,
+            alerting: true,
+            countingDown: false,
+            stopped: true,
+            armedThisMinute: true
+        )
+        let next = date(year: 2026, month: 11, day: 25, hour: 10, minute: 0)
+        XCTAssertEqual(action, .schedule(fixedOverride: next))
+        XCTAssertGreaterThan(next, now)
+        XCTAssertFalse(calendar.isDate(next, equalTo: now, toGranularity: .minute))
+    }
+
+    func testAMissingRepeatAfterStopIsArmedForTheFollowingWeekNotThisMinute() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let alarm = alarm(hour: 10, minute: 0, days: [.wednesday])
+        let action = AlarmStopSchedule.action(
+            alarm: alarm,
+            now: now,
+            calendar: calendar,
+            registered: false,
+            alerting: false,
+            countingDown: false,
+            stopped: true,
+            armedThisMinute: false
+        )
+        XCTAssertEqual(action, .schedule(fixedOverride: date(year: 2026, month: 11, day: 25, hour: 10, minute: 0)))
+    }
+
+    func testAnOwnAlarmThatIsNotRegisteredCanStillBeScheduledForThisMinute() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let alarm = alarm(hour: 10, minute: 0, days: [.wednesday])
+        let action = AlarmStopSchedule.action(
+            alarm: alarm,
+            now: now,
+            calendar: calendar,
+            registered: false,
+            alerting: false,
+            countingDown: false,
+            stopped: false,
+            armedThisMinute: false
+        )
+        XCTAssertEqual(action, .schedule(fixedOverride: nil))
+    }
+
+    func testARegisteredAlarmIsNotCancelledDuringItsMinute() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let alarm = alarm(hour: 10, minute: 0, days: [.monday, .tuesday, .wednesday, .thursday, .friday])
+        let action = AlarmStopSchedule.action(
+            alarm: alarm,
+            now: now,
+            calendar: calendar,
+            registered: true,
+            alerting: false,
+            countingDown: false,
+            stopped: false,
+            armedThisMinute: false
+        )
+        XCTAssertEqual(action, .leave)
+    }
+
+    func testAFutureAlarmIsScheduledAndASnoozeIsLeftAlone() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let later = alarm(hour: 11, minute: 15, days: [])
+        XCTAssertEqual(
+            AlarmStopSchedule.action(
+                alarm: later,
+                now: now,
+                calendar: calendar,
+                registered: false,
+                alerting: false,
+                countingDown: false,
+                stopped: false,
+                armedThisMinute: false
+            ),
+            .schedule(fixedOverride: nil)
+        )
+        let ringing = alarm(hour: 10, minute: 0, days: [.wednesday])
+        XCTAssertEqual(
+            AlarmStopSchedule.action(
+                alarm: ringing,
+                now: now,
+                calendar: calendar,
+                registered: true,
+                alerting: true,
+                countingDown: false,
+                stopped: false,
+                armedThisMinute: false
+            ),
+            .leave
+        )
+        XCTAssertEqual(
+            AlarmStopSchedule.action(
+                alarm: ringing,
+                now: now,
+                calendar: calendar,
+                registered: true,
+                alerting: false,
+                countingDown: true,
+                stopped: true,
+                armedThisMinute: false
+            ),
+            .leave
+        )
+    }
+
+    func testAChosenDateInTheFutureDoesNotCountAsThisMinute() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        var dated = alarm(hour: 10, minute: 0, days: [])
+        dated.firesOnceAt = date(year: 2026, month: 11, day: 20, hour: 10, minute: 0)
+        XCTAssertFalse(AlarmStopSchedule.wouldAlertImmediately(dated, now: now, calendar: calendar))
+        XCTAssertTrue(AlarmStopSchedule.wouldAlertImmediately(alarm(hour: 10, minute: 0, days: []), now: now, calendar: calendar))
+        let past = alarm(schedule: .oneShot(fireAt: now.addingTimeInterval(-5)))
+        XCTAssertTrue(AlarmStopSchedule.wouldAlertImmediately(past, now: now, calendar: calendar))
+        let upcoming = alarm(schedule: .oneShot(fireAt: now.addingTimeInterval(3600)))
+        XCTAssertFalse(AlarmStopSchedule.wouldAlertImmediately(upcoming, now: now, calendar: calendar))
+        let otherDay = alarm(hour: 10, minute: 0, days: [.monday])
+        XCTAssertFalse(AlarmStopSchedule.wouldAlertImmediately(otherDay, now: now, calendar: calendar))
+    }
+
+    func testTheFollowingOccurrenceIsNeverThisMinute() {
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        let once = alarm(hour: 10, minute: 0, days: [])
+        XCTAssertEqual(
+            AlarmStopSchedule.nextOccurrence(alarm: once, after: now, calendar: calendar),
+            date(year: 2026, month: 11, day: 19, hour: 10, minute: 0)
+        )
+        var dated = once
+        dated.firesOnceAt = now.addingTimeInterval(-20)
+        XCTAssertEqual(
+            AlarmStopSchedule.nextOccurrence(alarm: dated, after: now, calendar: calendar),
+            date(year: 2026, month: 11, day: 19, hour: 10, minute: 0)
+        )
+    }
+
+    func testAStopIsRememberedOnlyForThisOccurrence() {
+        let name = "wakito.tests.stop.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let id = UUID()
+        let now = date(year: 2026, month: 11, day: 18, hour: 10, minute: 0, second: 20)
+        AlarmStopLedger.record(id, now: now, defaults: defaults)
+        XCTAssertTrue(AlarmStopLedger.contains(id, now: now.addingTimeInterval(30), defaults: defaults))
+        XCTAssertTrue(AlarmStopLedger.ids(now: now.addingTimeInterval(90), defaults: defaults).contains(id))
+        XCTAssertFalse(AlarmStopLedger.contains(id, now: now.addingTimeInterval(121), defaults: defaults))
+        AlarmStopLedger.noteImmediateArm(id, now: now, defaults: defaults)
+        XCTAssertTrue(AlarmStopLedger.armedImmediately(id, now: now.addingTimeInterval(10), defaults: defaults))
+        AlarmStopLedger.clearImmediateArm(id, defaults: defaults)
+        XCTAssertFalse(AlarmStopLedger.armedImmediately(id, now: now, defaults: defaults))
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    private func date(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second))!
+    }
+
+    private func alarm(
+        hour: Int = 7,
+        minute: Int = 0,
+        days: [Weekday] = [],
+        schedule: AlarmSchedule? = nil,
+        origin: AlarmOrigin = .local
+    ) -> Alarm {
+        Alarm(
+            id: UUID(),
+            schedule: schedule ?? .wallClock(hour: hour, minute: minute, repeatDays: days),
+            label: "Alarm",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: origin,
+            resumeWhenGroupEnables: nil
         )
     }
 }
