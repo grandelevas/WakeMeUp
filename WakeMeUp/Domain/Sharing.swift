@@ -638,6 +638,158 @@ enum FriendGroupMembership {
         }
         return copy
     }
+
+    struct Removal: Equatable {
+        var groups: [FriendGroup]
+        /// True when the group was deleted because no members remained.
+        var deletedGroup: Bool
+    }
+
+    /// Drops the chosen people from one group. Returns nil when that group does not exist.
+    /// An empty selection changes nothing. Other groups stay as they are.
+    /// When nobody remains, the group is deleted: a group is created with members, and an empty one cannot be woken.
+    /// This only edits group membership. Contacts and alarms are not part of the value.
+    static func removed(_ memberIDs: Set<UUID>, from groups: [FriendGroup], groupID: UUID) -> Removal? {
+        guard let index = groups.firstIndex(where: { $0.id == groupID }) else { return nil }
+        if memberIDs.isEmpty {
+            return Removal(groups: groups, deletedGroup: false)
+        }
+        var copy = groups
+        copy[index].memberIDs.removeAll { memberIDs.contains($0) }
+        if copy[index].memberIDs.isEmpty {
+            copy.remove(at: index)
+            return Removal(groups: copy, deletedGroup: true)
+        }
+        return Removal(groups: copy, deletedGroup: false)
+    }
+}
+
+/// Who in a friend group can receive Wake now. Each person uses the same block as their contact tile.
+enum FriendGroupWake {
+    struct Target: Equatable {
+        var memberID: UUID
+        var name: String
+        var grantID: UUID
+    }
+
+    struct Skip: Equatable {
+        var name: String
+        var block: ContactWakeBlock
+        var detail: String
+    }
+
+    struct Plan: Equatable {
+        var targets: [Target]
+        var skipped: [Skip]
+    }
+
+    struct Notice: Equatable {
+        var title: String
+        var message: String
+    }
+
+    static func plan(
+        memberIDs: [UUID],
+        contacts: [SharingContact],
+        grants: [ShareGrant],
+        profileID: UUID,
+        unreachableGrantIDs: Set<UUID>
+    ) -> Plan {
+        var targets: [Target] = []
+        var skipped: [Skip] = []
+        var seenMembers = Set<UUID>()
+        var seenGrants = Set<UUID>()
+        for memberID in memberIDs {
+            guard seenMembers.insert(memberID).inserted else { continue }
+            guard let contact = contacts.first(where: { $0.memberID == memberID }) else {
+                let name = String(localized: "sharing.someone")
+                skipped.append(Skip(
+                    name: name,
+                    block: .connecting,
+                    detail: ContactActionPolicy.message(.connecting, name: name)
+                ))
+                continue
+            }
+            if let blocked = skip(
+                contact: contact,
+                grants: grants,
+                profileID: profileID,
+                unreachableGrantIDs: unreachableGrantIDs
+            ) {
+                skipped.append(blocked)
+                continue
+            }
+            guard let grantID = ContactActionPolicy.route(for: contact, grants: grants)?.grantID else { continue }
+            guard seenGrants.insert(grantID).inserted else { continue }
+            targets.append(Target(memberID: memberID, name: contact.name, grantID: grantID))
+        }
+        return Plan(targets: targets, skipped: skipped)
+    }
+
+    /// Nil when this person can be woken. The detail matches the contact tile.
+    static func skip(
+        contact: SharingContact,
+        grants: [ShareGrant],
+        profileID: UUID,
+        unreachableGrantIDs: Set<UUID>
+    ) -> Skip? {
+        let side = CollaborationPause.side(for: contact, profileID: profileID, grants: grants)
+        guard let block = ContactActionPolicy.block(
+            contact: contact,
+            grants: grants,
+            paused: side != .none,
+            unreachableGrantIDs: unreachableGrantIDs
+        ) else { return nil }
+        let detail: String
+        if block == .paused, let pauseText = CollaborationPause.footer(side: side, theirName: contact.name) {
+            detail = pauseText
+        } else {
+            detail = ContactActionPolicy.message(block, name: contact.name)
+        }
+        return Skip(name: contact.name, block: block, detail: detail)
+    }
+
+    /// A send that failed after the person had looked reachable.
+    static func failed(name: String) -> Skip {
+        Skip(
+            name: name,
+            block: .unreachable,
+            detail: ContactActionPolicy.message(.unreachable, name: name)
+        )
+    }
+
+    /// One notice for the whole group. A single blocked person keeps that person's own message.
+    static func notice(woken: Int, skipped: [Skip]) -> Notice {
+        if woken <= 0 {
+            let title = String(localized: "sharing.tile.blockedTitle")
+            if skipped.count == 1, let only = skipped.first {
+                return Notice(title: title, message: only.detail)
+            }
+            let names = skipped.map(\.name).filter { !$0.isEmpty }
+            if names.isEmpty {
+                return Notice(title: title, message: String(localized: "sharing.friendGroups.wakeNone"))
+            }
+            return Notice(
+                title: title,
+                message: String(format: String(localized: "sharing.friendGroups.wakeSkipped"), names.joined(separator: ", "))
+            )
+        }
+        let title = String(localized: "sharing.wakeNow")
+        if skipped.isEmpty {
+            return Notice(title: title, message: String(localized: "sharing.wakeNow.soon"))
+        }
+        let extra: String
+        if skipped.count == 1, let only = skipped.first {
+            extra = only.detail
+        } else {
+            let names = skipped.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ")
+            extra = String(format: String(localized: "sharing.friendGroups.wakeSkipped"), names)
+        }
+        return Notice(
+            title: title,
+            message: String(format: String(localized: "sharing.friendGroups.wakePartial"), extra)
+        )
+    }
 }
 
 enum FriendGroupRoster {

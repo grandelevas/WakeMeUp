@@ -1376,6 +1376,62 @@ final class AppModel {
         update { $0.friendGroups.removeAll { $0.id == id } }
     }
 
+    /// Drops the chosen people from the group. Contacts and their alarms stay.
+    /// When nobody remains, the group is deleted and a notice says so.
+    func removeMembers(_ memberIDs: Set<UUID>, fromGroup groupID: UUID) {
+        guard !memberIDs.isEmpty else { return }
+        guard let removal = FriendGroupMembership.removed(memberIDs, from: snapshot.friendGroups, groupID: groupID) else {
+            report(summary: String(localized: "sharing.friendGroups.removeFailed"))
+            return
+        }
+        guard removal.groups != snapshot.friendGroups else { return }
+        update { $0.friendGroups = removal.groups }
+        if removal.deletedGroup {
+            statusNoticeTitle = String(localized: "sharing.friendGroups.delete")
+            statusNotice = String(localized: "sharing.friendGroups.removedEmpty")
+        }
+    }
+
+    /// Wake now for every member who can be reached. Blocked people are named in one notice.
+    func wakeFriendGroup(id: UUID) async {
+        guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else {
+            report(summary: String(localized: "sharing.friendGroups.wakeFailed"))
+            return
+        }
+        let people = ContactRoster.contacts(profileID: snapshot.profile.id, grants: snapshot.permissions.grants)
+        let plan = FriendGroupWake.plan(
+            memberIDs: group.memberIDs,
+            contacts: people,
+            grants: snapshot.permissions.grants,
+            profileID: snapshot.profile.id,
+            unreachableGrantIDs: unreachableGrantIDs
+        )
+        var skipped = plan.skipped
+        var woken = 0
+        for target in plan.targets {
+            let sent = await sendToPhone(grantID: target.grantID, immediately: true, announce: false)
+            if sent {
+                woken += 1
+                continue
+            }
+            let peopleNow = ContactRoster.contacts(profileID: snapshot.profile.id, grants: snapshot.permissions.grants)
+            if let contact = peopleNow.first(where: { $0.memberID == target.memberID }),
+               let blocked = FriendGroupWake.skip(
+                   contact: contact,
+                   grants: snapshot.permissions.grants,
+                   profileID: snapshot.profile.id,
+                   unreachableGrantIDs: unreachableGrantIDs
+               ) {
+                skipped.append(blocked)
+            } else {
+                skipped.append(FriendGroupWake.failed(name: target.name))
+            }
+        }
+        let notice = FriendGroupWake.notice(woken: woken, skipped: skipped)
+        statusNoticeTitle = notice.title
+        statusNotice = notice.message
+    }
+
     func sendPreparedToFriendGroup(id: UUID, alarm: Alarm, voiceFile: URL?) async {
         guard let group = snapshot.friendGroups.first(where: { $0.id == id }) else {
             report(summary: String(localized: "sharing.friendGroups.addFailed"))
@@ -1567,21 +1623,23 @@ final class AppModel {
         update { $0.soundOffers.removeAll { $0.id == id } }
     }
 
+    @discardableResult
     func sendToPhone(
         grantID: UUID,
         immediately: Bool,
         voiceFile: URL? = nil,
         friendGroup: FriendGroup? = nil,
         prepared: Alarm? = nil,
-        replacingCommandID: UUID? = nil
-    ) async {
-        guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return }
+        replacingCommandID: UUID? = nil,
+        announce: Bool = true
+    ) async -> Bool {
+        guard let grant = snapshot.permissions.grant(id: grantID), let cloudKit else { return false }
         let writingAsOwner = grant.owner.id == snapshot.profile.id
-        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return }
+        guard let recipientID = writingAsOwner ? grant.grantee?.id : grant.owner.id else { return false }
         if replacingCommandID == nil {
-            if grant.collaborationPaused == true { return }
+            if grant.collaborationPaused == true { return false }
             if CollaborationPause.isPaused(profileID: snapshot.profile.id, otherID: recipientID, grants: snapshot.permissions.grants) {
-                return
+                return false
             }
         }
         var alarm = prepared ?? Alarm(
@@ -1707,15 +1765,17 @@ final class AppModel {
                 _ = try snapshot.permissions.authorize(sender: snapshot.profile.id, recipient: recipientID)
             }
             try await cloudKit.append(command: command, grant: grant, asOwner: writingAsOwner)
-            if let voiceWarning {
-                report(summary: voiceWarning, detail: voiceDetail)
-            } else if let toneWarning {
-                report(summary: toneWarning, detail: toneDetail)
-            } else if let videoWarning {
-                report(summary: videoWarning, detail: videoDetail)
-            } else if immediately {
-                statusNoticeTitle = String(localized: "sharing.wakeNow")
-                statusNotice = String(localized: "sharing.wakeNow.soon")
+            if announce {
+                if let voiceWarning {
+                    report(summary: voiceWarning, detail: voiceDetail)
+                } else if let toneWarning {
+                    report(summary: toneWarning, detail: toneDetail)
+                } else if let videoWarning {
+                    report(summary: videoWarning, detail: videoDetail)
+                } else if immediately {
+                    statusNoticeTitle = String(localized: "sharing.wakeNow")
+                    statusNotice = String(localized: "sharing.wakeNow.soon")
+                }
             }
             rememberOutgoing(
                 command: command,
@@ -1728,6 +1788,7 @@ final class AppModel {
                 installed: installed,
                 queued: false
             )
+            return true
         } catch {
             let kind = ShareFailureKind.classify(error)
             if kind == .network || kind == .timedOut {
@@ -1742,15 +1803,18 @@ final class AppModel {
                     installed: installed,
                     queued: true
                 )
-                return
+                return true
             }
             unreachableGrantIDs.insert(grantID)
             if kind == .shareLinkGone {
                 update { $0.permissions.grants.removeAll { $0.id == grantID } }
-                report(summary: String(localized: "sharing.connection.gone"), detail: CloudKitErrorText.detail(for: error))
-            } else {
+                if announce {
+                    report(summary: String(localized: "sharing.connection.gone"), detail: CloudKitErrorText.detail(for: error))
+                }
+            } else if announce {
                 reportCloud(error)
             }
+            return false
         }
     }
 

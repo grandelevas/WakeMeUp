@@ -14,6 +14,8 @@ struct SharingView: View {
     @State private var expandedContactID: String?
     @State private var contactPendingDelete: SharingContact?
     @State private var groupingMemberID: UUID?
+    @State private var removingFromGroupID: UUID?
+    @State private var groupPendingDelete: UUID?
     @State private var sendingRingtone = false
 
     var body: some View {
@@ -66,6 +68,22 @@ struct SharingView: View {
             .sheet(isPresented: $inviting) { inviteSheet }
             .sheet(isPresented: $addingFriendGroup) { friendGroupSheet }
             .sheet(isPresented: groupMemberPresented) { addToGroupSheet }
+            .sheet(isPresented: removeMembersPresented) { removeMembersSheet }
+            .confirmationDialog(
+                "sharing.friendGroups.delete",
+                isPresented: groupDeletePresented,
+                titleVisibility: .visible
+            ) {
+                Button("sharing.friendGroups.delete", role: .destructive) {
+                    if let groupPendingDelete {
+                        model.deleteFriendGroup(id: groupPendingDelete)
+                    }
+                    groupPendingDelete = nil
+                }
+                Button("sharing.cancel", role: .cancel) { groupPendingDelete = nil }
+            } message: {
+                Text("sharing.friendGroups.delete.message")
+            }
             .confirmationDialog(
                 "sharing.delete.title",
                 isPresented: deletePresented,
@@ -287,6 +305,13 @@ struct SharingView: View {
                 Text("sharing.friendGroups.empty").foregroundStyle(.secondary)
             }
             ForEach(model.snapshot.friendGroups) { group in
+                let wakePlan = FriendGroupWake.plan(
+                    memberIDs: group.memberIDs,
+                    contacts: contacts,
+                    grants: model.grants,
+                    profileID: model.profile.id,
+                    unreachableGrantIDs: model.unreachableGrantIDs
+                )
                 VStack(alignment: .leading, spacing: 6) {
                     Text(group.name).font(.body)
                     Text(memberNames(group))
@@ -294,19 +319,36 @@ struct SharingView: View {
                         .foregroundStyle(.secondary)
                     ContactActionRow {
                         ContactActionTile(
+                            title: "sharing.wakeNow",
+                            systemImage: "sun.max.fill",
+                            unavailable: wakePlan.targets.isEmpty
+                        ) {
+                            Task { await model.wakeFriendGroup(id: group.id) }
+                        }
+                        .accessibilityIdentifier("group-wake-now-\(group.id.uuidString)")
+                        ContactActionTile(
                             title: "sharing.setAlarm",
                             systemImage: "alarm.fill",
                             unavailable: false
                         ) {
                             model.editAlarm(forFriendGroup: group.id)
                         }
-                        ContactActionSpacer()
-                        ContactActionSpacer()
+                        ContactActionTile(
+                            title: "sharing.friendGroups.remove",
+                            systemImage: "person.badge.minus",
+                            unavailable: group.memberIDs.isEmpty
+                        ) {
+                            guard !group.memberIDs.isEmpty else { return }
+                            removingFromGroupID = group.id
+                        }
+                        .accessibilityIdentifier("group-remove-members-\(group.id.uuidString)")
                     }
                 }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("sharing.delete.confirm", role: .destructive) {
-                        model.deleteFriendGroup(id: group.id)
+                .swipeActions {
+                    Button(role: .destructive) {
+                        groupPendingDelete = group.id
+                    } label: {
+                        Label("sharing.friendGroups.delete", systemImage: "trash")
                     }
                 }
             }
@@ -317,7 +359,36 @@ struct SharingView: View {
     }
 
     private func memberNames(_ group: FriendGroup) -> String {
-        FriendGroupMembership.names(memberIDs: group.memberIDs, contacts: contacts).joined(separator: ", ")
+        if group.memberIDs.isEmpty {
+            return String(localized: "sharing.friendGroups.noMembers")
+        }
+        return FriendGroupMembership.names(memberIDs: group.memberIDs, contacts: contacts).joined(separator: ", ")
+    }
+
+    private var groupDeletePresented: Binding<Bool> {
+        Binding(get: { groupPendingDelete != nil }, set: { if !$0 { groupPendingDelete = nil } })
+    }
+
+    private var removeMembersPresented: Binding<Bool> {
+        Binding(get: { removingFromGroupID != nil }, set: { if !$0 { removingFromGroupID = nil } })
+    }
+
+    private var removeMembersSheet: some View {
+        let group = model.snapshot.friendGroups.first { $0.id == removingFromGroupID }
+        var seen = Set<UUID>()
+        let members = (group?.memberIDs ?? []).compactMap { id -> RemoveGroupMember? in
+            guard seen.insert(id).inserted else { return nil }
+            let name = contacts.first { $0.memberID == id }?.name ?? String(localized: "sharing.someone")
+            return RemoveGroupMember(id: id, name: name)
+        }
+        return RemoveGroupMembersSheet(members: members) { ids in
+            if let removingFromGroupID {
+                model.removeMembers(ids, fromGroup: removingFromGroupID)
+            }
+            removingFromGroupID = nil
+        } onCancel: {
+            removingFromGroupID = nil
+        }
     }
 
     private var friendGroupSheet: some View {
@@ -624,14 +695,6 @@ struct ContactActionRow<Content: View>: View {
     }
 }
 
-struct ContactActionSpacer: View {
-    var body: some View {
-        Color.clear
-            .frame(maxWidth: .infinity, minHeight: ContactActionMetrics.minHeight)
-            .accessibilityHidden(true)
-    }
-}
-
 struct ContactActionTile: View {
     @Environment(\.appAccent) private var appAccent
     let title: LocalizedStringKey
@@ -831,6 +894,68 @@ private struct VoiceMessageSheet: View {
             }
         }
         .onDisappear { recorder.stop() }
+    }
+}
+
+private struct RemoveGroupMember: Identifiable, Equatable {
+    var id: UUID
+    var name: String
+}
+
+private struct RemoveGroupMembersSheet: View {
+    let members: [RemoveGroupMember]
+    var onRemove: (Set<UUID>) -> Void
+    var onCancel: () -> Void
+    @State private var selected: Set<UUID> = []
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("sharing.friendGroups.removeHelp")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("sharing.friendGroups.members") {
+                    if members.isEmpty {
+                        Text("sharing.friendGroups.nobody")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(members) { member in
+                        let ticked = selected.contains(member.id)
+                        Button {
+                            if ticked {
+                                selected.remove(member.id)
+                            } else {
+                                selected.insert(member.id)
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: ticked ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(ticked ? Color.accentColor : Color.secondary)
+                                    .accessibilityHidden(true)
+                                Text(member.name)
+                            }
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityAddTraits(ticked ? .isSelected : [])
+                        .accessibilityIdentifier("remove-member-\(member.id.uuidString)")
+                    }
+                }
+            }
+            .navigationTitle("sharing.friendGroups.remove")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("sharing.cancel") { onCancel() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("sharing.friendGroups.removeConfirm") { onRemove(selected) }
+                        .disabled(selected.isEmpty)
+                        .accessibilityIdentifier("remove-members-confirm")
+                }
+            }
+        }
     }
 }
 
