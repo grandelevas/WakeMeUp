@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 final class LibraryStore {
     let url: URL
@@ -20,7 +20,7 @@ final class LibraryStore {
     private(set) var canPersist = false
 
     func load(protectedDataAvailable: Bool? = nil) -> LibraryLoadResult {
-        let available = protectedDataAvailable ?? FileManager.default.isProtectedDataAvailable
+        let available = protectedDataAvailable ?? UIApplication.shared.isProtectedDataAvailable
         let exists = FileManager.default.fileExists(atPath: url.path)
         let bytes: Data?
         if available && exists {
