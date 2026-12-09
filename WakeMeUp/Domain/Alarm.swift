@@ -392,6 +392,8 @@ struct SentAlarm: Codable, Equatable, Identifiable {
     var latestCommandID: UUID? = nil
     /// Set when the other phone has applied `latestCommandID`.
     var acknowledgedCommandID: UUID? = nil
+    /// The alarm the friend still has when this row was edited and not sent again.
+    var deliveredAlarm: Alarm? = nil
 
     var id: UUID { commandID }
 }
