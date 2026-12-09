@@ -5112,3 +5112,145 @@ final class RingtoneSendRosterTests: XCTestCase {
         )
     }
 }
+
+final class FriendGroupWakeAndRemovalTests: XCTestCase {
+    func testWakeNowReachesOpenMembersAndSkipsPausedPendingAndOffline() {
+        let me = UUID()
+        let ola = UUID()
+        let jan = UUID()
+        let paused = UUID()
+        let pending = UUID()
+        let missing = UUID()
+        let olaGrant = grant(owner: me, grantee: ola)
+        let janGrant = grant(owner: me, grantee: jan)
+        var pausedGrant = grant(owner: me, grantee: paused)
+        pausedGrant.collaborationPauses = [CollaborationPauseMark(by: me, paused: true, at: .now)]
+        let grants = [olaGrant, janGrant, pausedGrant]
+        let contacts = [
+            contact(name: "Ola", member: ola, hosted: olaGrant.id),
+            contact(name: "Jan", member: jan, hosted: janGrant.id),
+            contact(name: "Ada", member: paused, hosted: pausedGrant.id),
+            contact(name: "Ewa", member: pending, hosted: nil, pending: true),
+        ]
+        let plan = FriendGroupWake.plan(
+            memberIDs: [ola, paused, jan, pending, missing, ola],
+            contacts: contacts,
+            grants: grants,
+            profileID: me,
+            unreachableGrantIDs: [janGrant.id]
+        )
+        XCTAssertEqual(plan.targets.map(\.name), ["Ola"])
+        XCTAssertEqual(plan.targets.map(\.grantID), [olaGrant.id])
+        XCTAssertEqual(plan.skipped.map(\.name), ["Ada", "Jan", "Ewa", String(localized: "sharing.someone")])
+        XCTAssertEqual(plan.skipped.map(\.block), [.paused, .unreachable, .waitingForAcceptance, .connecting])
+        XCTAssertEqual(plan.skipped[0].detail, String(localized: "sharing.pause.byMe"))
+        XCTAssertEqual(plan.skipped[1].detail, String(localized: "sharing.tile.offline"))
+        XCTAssertEqual(plan.skipped[2].detail, String(localized: "sharing.tile.pending"))
+        XCTAssertTrue(plan.skipped[3].detail.contains(String(localized: "sharing.someone")))
+    }
+
+    func testAFullGroupWakeUsesTheSameSoonMessage() {
+        let notice = FriendGroupWake.notice(woken: 3, skipped: [])
+        XCTAssertEqual(notice.title, String(localized: "sharing.wakeNow"))
+        XCTAssertEqual(notice.message, String(localized: "sharing.wakeNow.soon"))
+    }
+
+    func testOneBlockedMemberKeepsThatPersonsMessage() {
+        let skip = FriendGroupWake.Skip(name: "Ada", block: .paused, detail: "You paused collaboration")
+        let notice = FriendGroupWake.notice(woken: 0, skipped: [skip])
+        XCTAssertEqual(notice.title, String(localized: "sharing.tile.blockedTitle"))
+        XCTAssertEqual(notice.message, "You paused collaboration")
+    }
+
+    func testAPartialWakeNamesEveryoneWhoDidNotGetIt() {
+        let skipped = [
+            FriendGroupWake.Skip(name: "Jan", block: .unreachable, detail: "offline"),
+            FriendGroupWake.Skip(name: "Ewa", block: .waitingForAcceptance, detail: "pending"),
+        ]
+        let notice = FriendGroupWake.notice(woken: 1, skipped: skipped)
+        let skippedLine = String(format: String(localized: "sharing.friendGroups.wakeSkipped"), "Jan, Ewa")
+        XCTAssertEqual(notice.title, String(localized: "sharing.wakeNow"))
+        XCTAssertEqual(
+            notice.message,
+            String(format: String(localized: "sharing.friendGroups.wakePartial"), skippedLine)
+        )
+    }
+
+    func testOneMissedPersonAmongAWakeKeepsThatDetail() {
+        let skip = FriendGroupWake.Skip(name: "Jan", block: .unreachable, detail: "No connection to iCloud.")
+        let notice = FriendGroupWake.notice(woken: 2, skipped: [skip])
+        XCTAssertEqual(
+            notice.message,
+            String(format: String(localized: "sharing.friendGroups.wakePartial"), "No connection to iCloud.")
+        )
+    }
+
+    func testAnEmptyGroupSaysNobodyCouldBeWoken() {
+        let notice = FriendGroupWake.notice(woken: 0, skipped: [])
+        XCTAssertEqual(notice.title, String(localized: "sharing.tile.blockedTitle"))
+        XCTAssertEqual(notice.message, String(localized: "sharing.friendGroups.wakeNone"))
+    }
+
+    func testRemovingSomeMembersKeepsTheGroupAndTheRestInOrder() {
+        let groupID = UUID()
+        let otherID = UUID()
+        let ola = UUID()
+        let jan = UUID()
+        let ewa = UUID()
+        let family = FriendGroup(id: groupID, name: "Rodzina", memberIDs: [ola, jan, ewa])
+        let work = FriendGroup(id: otherID, name: "Praca", memberIDs: [ola])
+        let removal = FriendGroupMembership.removed([jan], from: [family, work], groupID: groupID)
+        XCTAssertEqual(removal?.deletedGroup, false)
+        XCTAssertEqual(removal?.groups.map(\.id), [groupID, otherID])
+        XCTAssertEqual(removal?.groups[0].memberIDs, [ola, ewa])
+        XCTAssertEqual(removal?.groups[1].memberIDs, [ola])
+    }
+
+    func testRemovingEveryMemberDeletesOnlyThatGroup() {
+        let groupID = UUID()
+        let otherID = UUID()
+        let ola = UUID()
+        let jan = UUID()
+        let family = FriendGroup(id: groupID, name: "Rodzina", memberIDs: [ola, jan])
+        let work = FriendGroup(id: otherID, name: "Praca", memberIDs: [ola])
+        let removal = FriendGroupMembership.removed([ola, jan, UUID()], from: [family, work], groupID: groupID)
+        XCTAssertEqual(removal?.deletedGroup, true)
+        XCTAssertEqual(removal?.groups, [work])
+    }
+
+    func testAnEmptyRemovalAndAMissingGroupDoNotChangeMembership() {
+        let groupID = UUID()
+        let ola = UUID()
+        let family = FriendGroup(id: groupID, name: "Rodzina", memberIDs: [ola])
+        let untouched = FriendGroupMembership.removed([], from: [family], groupID: groupID)
+        XCTAssertEqual(untouched?.deletedGroup, false)
+        XCTAssertEqual(untouched?.groups, [family])
+        XCTAssertNil(FriendGroupMembership.removed([ola], from: [family], groupID: UUID()))
+    }
+
+    private func grant(owner: UUID, grantee: UUID) -> ShareGrant {
+        ShareGrant(
+            id: UUID(),
+            inviteCode: "code",
+            secret: "secret",
+            owner: Participant(id: owner, displayName: "Me"),
+            grantee: Participant(id: grantee, displayName: "Friend"),
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "root",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "owner"
+        )
+    }
+
+    private func contact(name: String, member: UUID, hosted: UUID?, pending: Bool = false) -> SharingContact {
+        SharingContact(
+            id: member.uuidString,
+            name: name,
+            memberID: member,
+            wakeGrantID: nil,
+            hostedGrantID: hosted,
+            isPending: pending
+        )
+    }
+}
