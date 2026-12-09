@@ -520,11 +520,13 @@ final class AppModel {
         let files = names.map { name in
             (name, VoiceFileCheck.byteCount(at: directory.appendingPathComponent(name)))
         }
+        let stored = RingtoneNames.loadAll(in: directory)
         let plan = OrphanRingtoneRecovery.plan(
             filenames: names,
             existing: sounds,
             deletedIDs: deleted,
-            recoveredName: fallback
+            recoveredName: fallback,
+            storedNames: stored
         )
         return SoundLibraryReport.text(
             files: files,
@@ -532,7 +534,8 @@ final class AppModel {
             sounds: sounds,
             deletedIDs: deleted,
             defaultSoundID: defaultAlarmSoundID,
-            recoveryActions: recoveryActions
+            recoveryActions: recoveryActions,
+            storedNames: stored
         )
     }
 
@@ -677,6 +680,21 @@ final class AppModel {
             guard let sounds = SoundLibraryEdit.renamed($0.customSounds, id: soundID, to: name) else { return }
             $0.customSounds = sounds
         }
+        guard let sound = snapshot.customSounds.first(where: { $0.id == soundID }),
+              let directory = try? SoundFiles.librarySoundsDirectory() else { return }
+        let existing = RingtoneNames.load(soundID: soundID, in: directory)
+        guard let record = RingtoneNames.recording(
+            existing: existing,
+            displayName: sound.displayName,
+            sourceFileName: sound.sourceFileName
+        ) else { return }
+        RingtoneNames.save(record, soundID: soundID, in: directory)
+        if sound.sourceFileName != record.sourceName {
+            update { snapshot in
+                guard let index = snapshot.customSounds.firstIndex(where: { $0.id == soundID }) else { return }
+                snapshot.customSounds[index].sourceFileName = record.sourceName
+            }
+        }
     }
 
     func deleteCustomSound(_ soundID: String) {
@@ -697,6 +715,9 @@ final class AppModel {
         }
         if let filename {
             VoiceFiles.remove(relativeFilename: filename)
+        }
+        if let directory = try? SoundFiles.librarySoundsDirectory() {
+            RingtoneNames.remove(soundID: soundID, in: directory)
         }
         Task { await reschedule(requestAccess: false) }
     }
@@ -803,7 +824,14 @@ final class AppModel {
             let id = UUID().uuidString
             let destination = directory.appendingPathComponent("\(id).caf")
             try await AudioTrimmer.trim(source: source, window: window, destination: destination)
-            let sound = CustomSound(id: id, displayName: name, filename: "\(id).caf")
+            let record = RingtoneNames.imported(sourceFilename: source.lastPathComponent, chosenDisplayName: name)
+            RingtoneNames.save(record, soundID: id, in: directory)
+            let sound = CustomSound(
+                id: id,
+                displayName: record.displayName,
+                filename: "\(id).caf",
+                sourceFileName: record.sourceName
+            )
             update { $0.customSounds.append(sound) }
             return id
         } catch {
@@ -2412,17 +2440,44 @@ final class AppModel {
         }
     }
 
+    /// Writes the current list name next to each ringtone file. A placeholder left by an earlier recovery is not treated as a real name.
+    private func rememberRingtoneNames(in directory: URL) {
+        var sounds = snapshot.customSounds
+        var changed = false
+        for index in sounds.indices {
+            guard !SoundLibraryEdit.isVoiceRecording(sounds[index].id) else { continue }
+            let existing = RingtoneNames.load(soundID: sounds[index].id, in: directory)
+            guard let record = RingtoneNames.recording(
+                existing: existing,
+                displayName: sounds[index].displayName,
+                sourceFileName: sounds[index].sourceFileName
+            ) else { continue }
+            if existing != record {
+                RingtoneNames.save(record, soundID: sounds[index].id, in: directory)
+            }
+            if sounds[index].sourceFileName != record.sourceName {
+                sounds[index].sourceFileName = record.sourceName
+                changed = true
+            }
+        }
+        guard changed else { return }
+        update { $0.customSounds = sounds }
+    }
+
     private func recoverOrphanRingtones() {
         guard store.canPersist, let directory = try? SoundFiles.librarySoundsDirectory() else {
             recoveryActions = ["recovery skipped: saved library cannot be read"]
             return
         }
+        rememberRingtoneNames(in: directory)
         let names = PersonalSoundFiles.filenames(in: directory)
+        let stored = RingtoneNames.loadAll(in: directory)
         let plan = OrphanRingtoneRecovery.plan(
             filenames: names,
             existing: snapshot.customSounds,
             deletedIDs: snapshot.deletedSoundIDs,
-            recoveredName: String(localized: "sound.recovered")
+            recoveredName: String(localized: "sound.recovered"),
+            storedNames: stored
         )
         var added: [CustomSound] = []
         var lines: [String] = []
@@ -2462,6 +2517,7 @@ final class AppModel {
                 snapshot.customSounds.append(sound)
             }
         }
+        rememberRingtoneNames(in: directory)
         AlarmScheduleLog.append("recovered \(fresh.count) ringtone files")
     }
 

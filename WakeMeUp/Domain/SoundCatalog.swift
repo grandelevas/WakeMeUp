@@ -109,6 +109,8 @@ struct CustomSound: Codable, Equatable, Hashable, Identifiable {
     var displayName: String
     /// File name inside `Library/Sounds`, including the extension.
     var filename: String
+    /// Name of the file in Files, without its extension. Nil when this sound was saved before that name was kept.
+    var sourceFileName: String? = nil
 }
 
 struct LibrarySnapshot: Codable, Equatable {

@@ -76,6 +76,113 @@ enum CustomSoundLibrary {
     }
 }
 
+struct RingtoneNameRecord: Codable, Equatable {
+    /// File name in Files, without the extension.
+    var sourceName: String
+    /// Name shown in the ringtone list. Same as the source name unless the person edited it.
+    var displayName: String
+}
+
+/// A small file beside each imported ringtone. `library.json` can be replaced; this file stays.
+enum RingtoneNames {
+    static let fileExtension = "wakito-name"
+    private static let placeholders: Set<String> = ["odzyskany dzwonek", "recovered ringtone"]
+
+    static func filename(soundID: String) -> String {
+        "\(soundID).\(fileExtension)"
+    }
+
+    static func isPlaceholder(_ name: String) -> Bool {
+        placeholders.contains(name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+
+    static func stem(of filename: String) -> String {
+        let base = (filename as NSString).lastPathComponent
+        return (base as NSString).deletingPathExtension
+    }
+
+    /// The name kept at import. The source file name is what Files showed. The display name is what the person confirmed, which starts as that source name and can be edited.
+    static func imported(sourceFilename: String, chosenDisplayName: String) -> RingtoneNameRecord {
+        let source = nonempty(stem(of: sourceFilename))
+        let chosen = nonempty(chosenDisplayName)
+        let sourceName = source ?? chosen ?? ""
+        let displayName = chosen ?? sourceName
+        return RingtoneNameRecord(sourceName: sourceName, displayName: displayName)
+    }
+
+    /// Records a name that is already in the list. A placeholder such as "Odzyskany dzwonek" is not stored as if it were a real name. An existing source name is kept when the person renames the ringtone.
+    static func recording(existing: RingtoneNameRecord?, displayName: String, sourceFileName: String?) -> RingtoneNameRecord? {
+        var record = existing ?? RingtoneNameRecord(sourceName: "", displayName: "")
+        if let source = nonempty(sourceFileName), nonempty(record.sourceName) == nil || isPlaceholder(record.sourceName) {
+            record.sourceName = source
+        }
+        if let display = nonempty(displayName), !isPlaceholder(display) {
+            record.displayName = display
+            if nonempty(record.sourceName) == nil {
+                record.sourceName = display
+            }
+        }
+        guard nonempty(record.sourceName) != nil || (nonempty(record.displayName) != nil && !isPlaceholder(record.displayName)) else {
+            return nil
+        }
+        if isPlaceholder(record.displayName), let source = nonempty(record.sourceName), !isPlaceholder(source) {
+            record.displayName = source
+        }
+        guard !isPlaceholder(record.displayName) || (nonempty(record.sourceName) != nil && !isPlaceholder(record.sourceName)) else {
+            return nil
+        }
+        return record
+    }
+
+    /// What recovery should show. The edited display name wins, then the source file name, then a filename that is not a UUID, then the placeholder.
+    static func recoveryName(stored: RingtoneNameRecord?, stem: String, fallback: String) -> String {
+        if let stored {
+            if let display = nonempty(stored.displayName), !isPlaceholder(display) { return display }
+            if let source = nonempty(stored.sourceName), !isPlaceholder(source) { return source }
+        }
+        if UUID(uuidString: stem) == nil, let named = nonempty(stem) { return named }
+        let fallbackName = nonempty(fallback)
+        return fallbackName ?? "Ringtone"
+    }
+
+    static func storedSource(_ stored: RingtoneNameRecord?) -> String? {
+        guard let source = stored.flatMap({ nonempty($0.sourceName) }), !isPlaceholder(source) else { return nil }
+        return source
+    }
+
+    static func load(soundID: String, in directory: URL) -> RingtoneNameRecord? {
+        let url = directory.appendingPathComponent(filename(soundID: soundID))
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(RingtoneNameRecord.self, from: data)
+    }
+
+    static func loadAll(in directory: URL) -> [String: RingtoneNameRecord] {
+        var records: [String: RingtoneNameRecord] = [:]
+        for name in PersonalSoundFiles.filenames(in: directory) where (name as NSString).pathExtension == fileExtension {
+            let id = (name as NSString).deletingPathExtension
+            guard !id.isEmpty, let record = load(soundID: id, in: directory) else { continue }
+            records[id.lowercased()] = record
+        }
+        return records
+    }
+
+    static func save(_ record: RingtoneNameRecord, soundID: String, in directory: URL) {
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        let url = directory.appendingPathComponent(filename(soundID: soundID))
+        try? data.write(to: url, options: .atomic)
+    }
+
+    static func remove(soundID: String, in directory: URL) {
+        let url = directory.appendingPathComponent(filename(soundID: soundID))
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private static func nonempty(_ value: String?) -> String? {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 /// Imported alarm tones are `{UUID}.caf` in Library/Sounds. AlarmKit also keeps
 /// `bounded-{UUID}.caf`, which is that tone for 60 seconds and then silence.
 /// Voice messages, spoken-time mixes, and bundled catalog sounds are not ringtones.
@@ -103,7 +210,8 @@ enum OrphanRingtoneRecovery {
         filenames: [String],
         existing: [CustomSound],
         deletedIDs: [String],
-        recoveredName: String
+        recoveredName: String,
+        storedNames: [String: RingtoneNameRecord] = [:]
     ) -> Plan {
         let present = Set(filenames)
         var used = Set(existing.map(\.filename))
@@ -129,6 +237,10 @@ enum OrphanRingtoneRecovery {
             }
             if stem.hasPrefix(SpokenTimePlan.filePrefix) {
                 note("spoken-time file")
+                continue
+            }
+            if ext == RingtoneNames.fileExtension {
+                note("stored ringtone name")
                 continue
             }
             if ext != "caf" {
@@ -159,7 +271,16 @@ enum OrphanRingtoneRecovery {
                     continue
                 }
                 actions.append(.rebuild(
-                    sound: CustomSound(id: inner, displayName: fallback, filename: original),
+                    sound: CustomSound(
+                        id: inner,
+                        displayName: RingtoneNames.recoveryName(
+                            stored: storedNames[inner.lowercased()],
+                            stem: inner,
+                            fallback: fallback
+                        ),
+                        filename: original,
+                        sourceFileName: RingtoneNames.storedSource(storedNames[inner.lowercased()])
+                    ),
                     boundedFilename: filename
                 ))
                 note("bounded copy; original ringtone file is missing")
@@ -177,8 +298,17 @@ enum OrphanRingtoneRecovery {
                 note("not a ringtone file")
                 continue
             }
-            let display = UUID(uuidString: stem) == nil ? stem : fallback
-            actions.append(.add(CustomSound(id: stem, displayName: display, filename: filename)))
+            let display = RingtoneNames.recoveryName(
+                stored: storedNames[stem.lowercased()],
+                stem: stem,
+                fallback: fallback
+            )
+            actions.append(.add(CustomSound(
+                id: stem,
+                displayName: display,
+                filename: filename,
+                sourceFileName: RingtoneNames.storedSource(storedNames[stem.lowercased()])
+            )))
             note("imported ringtone, not in the list")
         }
         return Plan(actions: actions, notes: notes)
@@ -228,7 +358,8 @@ enum SoundLibraryReport {
         sounds: [CustomSound],
         deletedIDs: [String],
         defaultSoundID: String,
-        recoveryActions: [String]
+        recoveryActions: [String],
+        storedNames: [String: RingtoneNameRecord] = [:]
     ) -> String {
         var reasonByName: [String: String] = [:]
         for note in notes {
@@ -241,7 +372,18 @@ enum SoundLibraryReport {
             lines.append("(none)")
         } else {
             for sound in sounds {
-                lines.append("- id \(sound.id) | \(sound.displayName) | \(sound.filename)")
+                let source = sound.sourceFileName.map { " | source \($0)" } ?? ""
+                lines.append("- id \(sound.id) | \(sound.displayName) | \(sound.filename)\(source)")
+            }
+        }
+        let stored = storedNames.keys.sorted()
+        lines.append("stored names: \(stored.count)")
+        if stored.isEmpty {
+            lines.append("(none)")
+        } else {
+            for id in stored {
+                guard let record = storedNames[id] else { continue }
+                lines.append("- \(id) | source \(record.sourceName) | display \(record.displayName)")
             }
         }
         lines.append("deleted sound ids: \(deletedIDs.isEmpty ? "(none)" : deletedIDs.joined(separator: ", "))")
