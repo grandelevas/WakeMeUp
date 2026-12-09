@@ -10,7 +10,7 @@ enum VideoNoticeDelivery {
         defaults: UserDefaults = .standard
     ) async {
         let parent = SpokenTimeFamily.parent(of: alarmID) ?? alarmID
-        let library = alarms ?? LibraryStore(url: LibraryStore.applicationSupportURL()).load()?.library.alarms ?? []
+        let library = alarms ?? LibraryStore(url: LibraryStore.applicationSupportURL()).readableAlarms()
         let arms = VideoMessageNotice.load(defaults: defaults)
         let report = VideoMessageNotice.stopReport(
             alarmID: parent,

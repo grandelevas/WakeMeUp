@@ -124,6 +124,7 @@
 "sound.marimba" = "Marimba";
 "sound.sleepy" = "Pobudka dla śpiochów";
 "sound.custom" = "Własny";
+"sound.recovered" = "Odzyskany dzwonek";
 "sound.import" = "Importuj z Plików";
 "sound.trim" = "Przytnij";
 "sound.trim.help" = "Wybierz najwyżej 30 sekund. Dźwięk alarmu musi być krótki.";
@@ -225,6 +226,19 @@
 "sharing.wakeNow.soon" = "Budzik zadzwoni za około 2 minuty.";
 "sharing.voice.skipped" = "Alarm został wysłany bez wiadomości głosowej.";
 "sharing.sound.skipped" = "Alarm został wysłany bez Twojego dzwonka.";
+"sharing.sendRingtone" = "Wyślij dzwonek";
+"sharing.ringtone.title" = "Wyślij dzwonek";
+"sharing.ringtone.help" = "Ta osoba może go pobrać i użyć w swoich alarmach.";
+"sharing.ringtone.incoming" = "Dzwonki dla Ciebie";
+"sharing.ringtone.download" = "Pobierz";
+"sharing.ringtone.decline" = "Nie teraz";
+"sharing.ringtone.from" = "Od %@";
+"sharing.ringtone.arrived" = "%@ wysłał(a) Ci dzwonek do pobrania: %@.";
+"sharing.ringtone.sent" = "Dzwonek wysłany.";
+"sharing.ringtone.added" = "Dzwonek jest na Twojej liście dźwięków. Możesz użyć go w alarmie albo ustawić jako domyślny.";
+"sharing.ringtone.failed" = "Nie udało się pobrać dzwonka.";
+"sharing.ringtone.sendFailed" = "Nie udało się wysłać dzwonka.";
+"sharing.ringtone.bundledReady" = "Ten dzwonek jest już na Twojej liście dźwięków.";
 "sharing.reachError" = "Nie udało się połączyć z telefonem tej osoby.";
 "sharing.connection.waiting" = "Czekam, aż telefon tej osoby dokończy połączenie. Obudź teraz i Ustaw alarm włączą się potem.";
 "sharing.connection.connecting" = "Łączenie…";

@@ -14,6 +14,7 @@ struct SharingView: View {
     @State private var expandedContactID: String?
     @State private var contactPendingDelete: SharingContact?
     @State private var groupingMemberID: UUID?
+    @State private var ringtoneGrantID: UUID?
 
     var body: some View {
         NavigationStack {
@@ -33,6 +34,9 @@ struct SharingView: View {
                 }
                 if !model.showsSimulatedPreview {
                     friendGroupSection
+                }
+                if !model.soundOffers.isEmpty {
+                    ringtoneOfferSection
                 }
                 contactSection
             }
@@ -82,6 +86,17 @@ struct SharingView: View {
                 Task { await model.commitOwnName() }
             }) { ownNameSheet }
             .sheet(isPresented: renamePresented) { renameSheet }
+            .sheet(isPresented: ringtonePresented) {
+                RingtoneShareSheet(
+                    bundled: SoundCatalog.bundled,
+                    custom: model.customSounds.filter { !SoundLibraryEdit.isVoiceRecording($0.id) }
+                ) { soundID in
+                    guard let ringtoneGrantID else { return }
+                    let grantID = ringtoneGrantID
+                    self.ringtoneGrantID = nil
+                    Task { await model.sendRingtone(soundID: soundID, grantID: grantID) }
+                }
+            }
             .sheet(isPresented: voicePresented) {
                 if let voiceGrantID {
                     VoiceMessageSheet { url in
@@ -95,6 +110,32 @@ struct SharingView: View {
             }
         }
         .accessibilityIdentifier("sharing-screen")
+    }
+
+    private var ringtonePresented: Binding<Bool> {
+        Binding(get: { ringtoneGrantID != nil }, set: { if !$0 { ringtoneGrantID = nil } })
+    }
+
+    private var ringtoneOfferSection: some View {
+        Section("sharing.ringtone.incoming") {
+            ForEach(model.soundOffers) { offer in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(offer.displayName)
+                    Text(String(format: String(localized: "sharing.ringtone.from"), offer.senderName.isEmpty ? String(localized: "sharing.someone") : offer.senderName))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Button("sharing.ringtone.download") {
+                            Task { await model.acceptRingtone(offer.id) }
+                        }
+                        .accessibilityIdentifier("ringtone-download")
+                        Button("sharing.ringtone.decline") {
+                            model.declineRingtone(offer.id)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var voicePresented: Binding<Bool> {
@@ -418,6 +459,18 @@ struct SharingView: View {
                                 groupingMemberID = memberID
                             }
                         }
+                        Button {
+                            if let block {
+                                presentBlock(block, contact: contact, pauseText: pauseText)
+                                return
+                            }
+                            guard let id = ContactActionPolicy.route(for: contact, grants: model.grants)?.grantID else { return }
+                            ringtoneGrantID = id
+                        } label: {
+                            Label("sharing.sendRingtone", systemImage: "music.note")
+                        }
+                        .disabled(block != nil)
+                        .accessibilityIdentifier("sharing-send-ringtone")
                         if let block {
                             Text(block == .paused ? (pauseText ?? "") : ContactActionPolicy.message(block, name: contact.name))
                                 .font(.caption)
@@ -596,6 +649,52 @@ struct ContactActionTile: View {
         }
         .buttonStyle(.borderless)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+}
+
+private struct RingtoneShareSheet: View {
+    let bundled: [BundledSound]
+    let custom: [CustomSound]
+    var onSend: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("sharing.ringtone.help")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Section("sound.bundled") {
+                    ForEach(bundled) { sound in
+                        Button {
+                            onSend(sound.id)
+                            dismiss()
+                        } label: {
+                            Text(LocalizedStringKey(sound.localizationKey))
+                        }
+                    }
+                }
+                if !custom.isEmpty {
+                    Section("sound.mine") {
+                        ForEach(custom) { sound in
+                            Button(sound.displayName) {
+                                onSend(sound.id)
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("sharing.ringtone.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("sharing.cancel") { dismiss() }
+                }
+            }
+        }
     }
 }
 

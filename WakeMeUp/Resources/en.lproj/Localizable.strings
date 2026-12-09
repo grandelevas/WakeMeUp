@@ -124,6 +124,7 @@
 "sound.marimba" = "Marimba";
 "sound.sleepy" = "For Heavy Sleepers";
 "sound.custom" = "Custom";
+"sound.recovered" = "Recovered ringtone";
 "sound.import" = "Import from Files";
 "sound.trim" = "Trim";
 "sound.trim.help" = "Choose up to 30 seconds. Alarm sounds have to be short.";
@@ -225,6 +226,19 @@
 "sharing.wakeNow.soon" = "Alarm will ring in about 2 minutes.";
 "sharing.voice.skipped" = "The alarm was sent without the voice message.";
 "sharing.sound.skipped" = "The alarm was sent without your ringtone.";
+"sharing.sendRingtone" = "Send ringtone";
+"sharing.ringtone.title" = "Send a ringtone";
+"sharing.ringtone.help" = "They can download it and use it for their alarms.";
+"sharing.ringtone.incoming" = "Ringtones for you";
+"sharing.ringtone.download" = "Download";
+"sharing.ringtone.decline" = "Not now";
+"sharing.ringtone.from" = "From %@";
+"sharing.ringtone.arrived" = "%@ sent you a ringtone to download: %@.";
+"sharing.ringtone.sent" = "Ringtone sent.";
+"sharing.ringtone.added" = "The ringtone is in your sound list. You can use it for alarms or set it as the default.";
+"sharing.ringtone.failed" = "Could not download the ringtone.";
+"sharing.ringtone.sendFailed" = "Could not send the ringtone.";
+"sharing.ringtone.bundledReady" = "This ringtone is already in your sound list.";
 "sharing.reachError" = "Could not reach their phone.";
 "sharing.connection.waiting" = "Waiting for their phone to finish connecting. Wake and Set alarm turn on after that.";
 "sharing.connection.connecting" = "Connecting…";

@@ -127,6 +127,10 @@ struct LibrarySnapshot: Codable, Equatable {
     var friendGroups: [FriendGroup] = []
     /// Alarms that show on the calendar tab only. They are not part of the Alarms list.
     var calendarAlarms: [CalendarAlarm] = []
+    /// Sound ids the person deleted. Orphan recovery and iCloud restore must not bring them back.
+    var deletedSoundIDs: [String] = []
+    /// Ringtones someone sent, waiting for this phone to download them.
+    var soundOffers: [SharedRingtoneOffer] = []
 
     static func empty(profile: Participant) -> LibrarySnapshot {
         LibrarySnapshot(
@@ -145,6 +149,7 @@ extension LibrarySnapshot {
     private enum CodingKeys: String, CodingKey {
         case library, permissions, customSounds, profile, simulatedFriend
         case appliedCommandIDs, pendingOutbox, sentAlarms, wakeTracking, friendGroups, calendarAlarms
+        case deletedSoundIDs, soundOffers
     }
 
     init(from decoder: Decoder) throws {
@@ -160,6 +165,8 @@ extension LibrarySnapshot {
         wakeTracking = try container.decodeIfPresent([WakeTracking].self, forKey: .wakeTracking) ?? []
         friendGroups = try container.decodeIfPresent([FriendGroup].self, forKey: .friendGroups) ?? []
         calendarAlarms = try container.decodeIfPresent([CalendarAlarm].self, forKey: .calendarAlarms) ?? []
+        deletedSoundIDs = try container.decodeIfPresent([String].self, forKey: .deletedSoundIDs) ?? []
+        soundOffers = try container.decodeIfPresent([SharedRingtoneOffer].self, forKey: .soundOffers) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -175,5 +182,7 @@ extension LibrarySnapshot {
         try container.encode(wakeTracking, forKey: .wakeTracking)
         try container.encode(friendGroups, forKey: .friendGroups)
         try container.encode(calendarAlarms, forKey: .calendarAlarms)
+        try container.encode(deletedSoundIDs, forKey: .deletedSoundIDs)
+        try container.encode(soundOffers, forKey: .soundOffers)
     }
 }
