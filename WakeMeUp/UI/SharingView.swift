@@ -343,16 +343,12 @@ struct SharingView: View {
                         }
                         .accessibilityIdentifier("group-remove-members-\(group.id.uuidString)")
                     }
-                    Button("sharing.friendGroups.delete", role: .destructive) {
-                        groupPendingDelete = group.id
-                    }
-                    .font(.subheadline)
-                    .buttonStyle(.borderless)
-                    .accessibilityIdentifier("delete-friend-group-\(group.id.uuidString)")
                 }
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("sharing.delete.confirm", role: .destructive) {
+                .swipeActions {
+                    Button(role: .destructive) {
                         groupPendingDelete = group.id
+                    } label: {
+                        Label("sharing.friendGroups.delete", systemImage: "trash")
                     }
                 }
             }
