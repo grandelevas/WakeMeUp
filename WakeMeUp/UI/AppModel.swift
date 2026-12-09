@@ -2073,10 +2073,20 @@ final class AppModel {
 
     private func dismissAlarm(_ id: UUID) async {
         let parent = SpokenTimeFamily.parent(of: id) ?? id
+        AlarmStopLedger.record(parent)
         noteRemoteAlarmDismissed(parent)
         await coordinator.stop(id: id)
         await notifyStoppedAlarm(parent)
         retireOneTimeAlarms(rungIDs: [parent])
+        let stoppedAlarm = snapshot.library.alarm(parent)
+            ?? snapshot.calendarAlarms.first { $0.id == parent }?.alarmForScheduling(now: .now, calendar: .current)
+        if let stoppedAlarm, stoppedAlarm.isEnabled {
+            await coordinator.correctAfterStop(stoppedAlarm)
+        } else if AlarmStopLedger.armedImmediately(parent) || snapshot.library.alarm(parent)?.isEnabled == false {
+            // A finished one-time alarm. Cancel a registration this launch created for the minute that just rang.
+            coordinator.cancelPrimary(parent)
+            AlarmStopLedger.clearImmediateArm(parent)
+        }
         if ringingAlarmID == id || ringingAlarmID == parent {
             ringingAlarmID = nil
         }
@@ -2165,6 +2175,7 @@ final class AppModel {
     func dismissRinging() {
         guard ringingAlarmID != nil || heldRingingAlarm != nil else { return }
         if let id = ringingAlarmID {
+            AlarmStopLedger.record(SpokenTimeFamily.parent(of: id) ?? id)
             noteRemoteAlarmDismissed(id)
             retireOneTimeAlarms(rungIDs: [id])
             retireCalendarAlarms(rungIDs: [id])
@@ -2285,17 +2296,19 @@ final class AppModel {
     }
 
     private func retireOneTimeAlarms(rungIDs: Set<UUID> = []) {
+        let rung = rungIDs.union(AlarmStopLedger.ids())
         let alerting = coordinator.alertingIDs()
         let counting = coordinator.countingDownIDs()
-        if alerting == nil, rungIDs.isEmpty { return }
+        if alerting == nil, rung.isEmpty { return }
         let keepAwake = (alerting ?? []).union(counting ?? [])
         let result = OneTimeAlarmExpiry.partition(
             alarms: snapshot.library.alarms,
             sent: snapshot.sentAlarms,
             now: .now,
             calendar: .current,
-            rungIDs: rungIDs,
-            keepAwake: keepAwake
+            rungIDs: rung,
+            keepAwake: keepAwake,
+            stillScheduled: coordinator.scheduledIDs() ?? []
         )
         let changed = result.alarms != snapshot.library.alarms || result.sent != snapshot.sentAlarms
         guard changed else { return }
@@ -2350,6 +2363,7 @@ final class AppModel {
 
     private func reschedule(requestAccess: Bool) async {
         guard !suppressPermissionBanner else { return }
+        retireOneTimeAlarms()
         if requestAccess {
             authorization = await coordinator.requestAccess()
         } else {
@@ -2358,7 +2372,7 @@ final class AppModel {
         let migrated = snapshot.library.alarms.map { OptionalAlarmDate.withoutPastDate($0, now: .now) }
         let sentMigrated = snapshot.sentAlarms.map { item -> SentAlarm in
             var copy = item
-            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: .now)
+            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: .now, preserveRingingMinute: false)
             return copy
         }
         if migrated != snapshot.library.alarms || sentMigrated != snapshot.sentAlarms {

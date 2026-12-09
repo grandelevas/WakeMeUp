@@ -57,10 +57,19 @@ enum AlarmSystemSchedule {
 }
 
 /// A past chosen day is treated as no date, so the alarm uses the next clock time instead of staying silent.
+/// The minute that just rang is kept: clearing it made Stop look like "no date", and the alarm was scheduled again.
 enum OptionalAlarmDate {
-    static func withoutPastDate(_ alarm: Alarm, now: Date) -> Alarm {
+    static func withoutPastDate(
+        _ alarm: Alarm,
+        now: Date,
+        calendar: Calendar = .current,
+        preserveRingingMinute: Bool = true
+    ) -> Alarm {
         guard let once = alarm.firesOnceAt, once <= now else { return alarm }
         guard case .wallClock = alarm.schedule else { return alarm }
+        if preserveRingingMinute, AlarmStopSchedule.isCurrentOccurrence(once, now: now, calendar: calendar) {
+            return alarm
+        }
         var copy = alarm
         copy.firesOnceAt = nil
         return copy
@@ -71,6 +80,156 @@ enum OptionalAlarmDate {
 enum AlarmReschedule {
     static func mustCancelBeforeSchedule(alreadyRegistered: Bool) -> Bool {
         alreadyRegistered
+    }
+}
+
+/// What to do when a refresh schedules an alarm around the minute it is ringing.
+///
+/// Stop runs in the system first. A one-shot is deleted. A repeating alarm stays registered for its next time.
+/// The Stop intent then launches the app, and a refresh that cancels and schedules this same minute makes AlarmKit alert again.
+enum AlarmStopSchedule {
+    /// How long a Stop still counts, including the next minute, when a slow launch schedules late.
+    static let occurrenceHold: TimeInterval = 120
+
+    enum Action: Equatable {
+        /// Leave the system alarm alone.
+        case leave
+        /// This occurrence is over. Cancel it if it is still registered.
+        case drop
+        /// Register the alarm. A date, when set, is the following occurrence, after this minute.
+        case schedule(fixedOverride: Date?)
+    }
+
+    /// The fire that is ringing now, or that Stop just ended.
+    static func isCurrentOccurrence(_ fire: Date, now: Date, calendar: Calendar) -> Bool {
+        guard fire <= now else { return false }
+        if calendar.isDate(fire, equalTo: now, toGranularity: .minute) { return true }
+        return now.timeIntervalSince(fire) < occurrenceHold
+    }
+
+    /// The schedule `AlarmKitEngine` would submit alerts as soon as it is registered.
+    /// A relative schedule for the clock minute that is happening now does that. A fixed date in the future does not.
+    static func wouldAlertImmediately(_ alarm: Alarm, now: Date, calendar: Calendar) -> Bool {
+        switch alarm.schedule {
+        case let .oneShot(fireAt):
+            return fireAt <= now
+        case let .wallClock(hour, minute, days):
+            if days.isEmpty, let once = alarm.firesOnceAt, once > now {
+                return false
+            }
+            guard hour == calendar.component(.hour, from: now),
+                  minute == calendar.component(.minute, from: now) else {
+                return false
+            }
+            if days.isEmpty { return true }
+            guard let weekday = Weekday.from(date: now, calendar: calendar) else { return true }
+            return days.contains(weekday)
+        }
+    }
+
+    /// The next fire strictly after the minute that is happening now.
+    static func nextOccurrence(alarm: Alarm, after now: Date, calendar: Calendar) -> Date? {
+        let end = calendar.dateInterval(of: .minute, for: now)?.end ?? now.addingTimeInterval(60)
+        return alarm.schedule.nextFireDate(from: end.addingTimeInterval(-1), calendar: calendar)
+    }
+
+    static func action(
+        alarm: Alarm,
+        now: Date,
+        calendar: Calendar,
+        registered: Bool,
+        alerting: Bool,
+        countingDown: Bool,
+        stopped: Bool,
+        armedThisMinute: Bool
+    ) -> Action {
+        // A snooze or a pre-alert countdown is still the system's alarm. Cancelling it drops the snooze.
+        if countingDown && !alerting {
+            return .leave
+        }
+        // A ring the person has not stopped must keep ringing. Spoken audio is already on that registration.
+        if alerting && !stopped {
+            return .leave
+        }
+        let immediate = wouldAlertImmediately(alarm, now: now, calendar: calendar)
+        let repeating = OneTimeAlarmExpiry.isRepeating(alarm.schedule)
+        if stopped && immediate {
+            // Stop already happened, and this registration would alert again. End it.
+            if alerting || armedThisMinute {
+                if repeating, let next = nextOccurrence(alarm: alarm, after: now, calendar: calendar) {
+                    return .schedule(fixedOverride: next)
+                }
+                return .drop
+            }
+            if !repeating {
+                // AlarmKit deleted the one-shot. Scheduling it again is the restart.
+                return .drop
+            }
+            if registered {
+                // The repeating alarm is already waiting for its next day. Leave that registration.
+                return .leave
+            }
+            if let next = nextOccurrence(alarm: alarm, after: now, calendar: calendar) {
+                return .schedule(fixedOverride: next)
+            }
+            return .drop
+        }
+        if immediate && registered {
+            // Cancelling an alarm that is already registered for this minute schedules it again, and it rings.
+            return .leave
+        }
+        return .schedule(fixedOverride: nil)
+    }
+}
+
+/// The alarm Stop just ended. Written before any await so a launch that schedules in parallel can see it.
+enum AlarmStopLedger {
+    private static let stopsKey = "wakito.stopLedger"
+    private static let armsKey = "wakito.stopLedger.armed"
+
+    static func record(_ id: UUID, now: Date = .now, defaults: UserDefaults = .standard) {
+        var map = doubles(stopsKey, defaults)
+        map[id.uuidString] = now.timeIntervalSince1970
+        defaults.set(map, forKey: stopsKey)
+    }
+
+    static func contains(_ id: UUID, now: Date = .now, defaults: UserDefaults = .standard) -> Bool {
+        ids(now: now, defaults: defaults).contains(id)
+    }
+
+    static func ids(now: Date = .now, defaults: UserDefaults = .standard) -> Set<UUID> {
+        let map = doubles(stopsKey, defaults)
+        let live = map.filter { now.timeIntervalSince1970 - $0.value < AlarmStopSchedule.occurrenceHold }
+        if live.count != map.count {
+            defaults.set(live, forKey: stopsKey)
+        }
+        return Set(live.keys.compactMap(UUID.init(uuidString:)))
+    }
+
+    /// This process registered the alarm for the minute that is happening now. That registration is the restart.
+    static func noteImmediateArm(_ id: UUID, now: Date = .now, defaults: UserDefaults = .standard) {
+        var map = doubles(armsKey, defaults)
+        map[id.uuidString] = now.timeIntervalSince1970
+        defaults.set(map, forKey: armsKey)
+    }
+
+    static func armedImmediately(_ id: UUID, now: Date = .now, defaults: UserDefaults = .standard) -> Bool {
+        guard let stamp = doubles(armsKey, defaults)[id.uuidString] else { return false }
+        if now.timeIntervalSince1970 - stamp >= AlarmStopSchedule.occurrenceHold {
+            clearImmediateArm(id, defaults: defaults)
+            return false
+        }
+        return true
+    }
+
+    static func clearImmediateArm(_ id: UUID, defaults: UserDefaults = .standard) {
+        var map = doubles(armsKey, defaults)
+        map[id.uuidString] = nil
+        defaults.set(map, forKey: armsKey)
+    }
+
+    private static func doubles(_ key: String, _ defaults: UserDefaults) -> [String: Double] {
+        defaults.dictionary(forKey: key) as? [String: Double] ?? [:]
     }
 }
 

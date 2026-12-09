@@ -47,19 +47,20 @@ enum OneTimeAlarmExpiry {
     }
 
     static func stamped(_ alarm: Alarm, now: Date, calendar: Calendar) -> Alarm {
-        _ = (now, calendar)
-        return OptionalAlarmDate.withoutPastDate(alarm, now: now)
+        OptionalAlarmDate.withoutPastDate(alarm, now: now, calendar: calendar)
     }
 
     /// Switch a finished one-time alarm off. An alarm that is still alerting or snoozed stays on.
     /// `rungIDs` are stops, so they are switched off even if AlarmKit has not caught up.
+    /// `stillScheduled` is what AlarmKit still holds. A one-time whose moment just passed stays on while the system has it, so a refresh does not cancel the ring. Once Stop has deleted it, it switches off.
     static func partition(
         alarms: [Alarm],
         sent: [SentAlarm],
         now: Date,
         calendar: Calendar,
         rungIDs: Set<UUID>,
-        keepAwake: Set<UUID> = []
+        keepAwake: Set<UUID> = [],
+        stillScheduled: Set<UUID> = []
     ) -> (alarms: [Alarm], sent: [SentAlarm]) {
         let awake = keepAwake.subtracting(rungIDs)
         let keptAlarms = alarms.compactMap { alarm -> Alarm? in
@@ -70,7 +71,8 @@ enum OneTimeAlarmExpiry {
                 now: now,
                 hasRung: rungIDs.contains(stamped.id)
             )
-            guard finished, !awake.contains(stamped.id) else { return stamped }
+            let heldBySystem = stillScheduled.contains(alarm.id) && !rungIDs.contains(alarm.id)
+            guard finished, !awake.contains(stamped.id), !heldBySystem else { return stamped }
             // A one-time alarm someone else set is finished once it has rung. This phone's own one-time alarms stay, switched off.
             if stamped.origin.isFromSomeoneElse {
                 return nil
@@ -81,7 +83,7 @@ enum OneTimeAlarmExpiry {
         }
         let sentMigrated = sent.map { item -> SentAlarm in
             var copy = item
-            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: now)
+            copy.alarm = OptionalAlarmDate.withoutPastDate(copy.alarm, now: now, calendar: calendar, preserveRingingMinute: false)
             return copy
         }
         return (keptAlarms, sentMigrated)
