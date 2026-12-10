@@ -78,7 +78,8 @@ struct BulkAlarmEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("alarm.save") {
                         preview.stop()
-                        onApply(BulkAlarmPatch(
+                        onApply(BulkAlarmEdit.patch(
+                            from: seed,
                             hour: hour,
                             minute: minute,
                             repeatDays: repeatDays,
