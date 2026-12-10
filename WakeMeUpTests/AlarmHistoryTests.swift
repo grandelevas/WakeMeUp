@@ -208,8 +208,8 @@ final class AlarmHistoryTests: XCTestCase {
             note: "old note",
             song: "https://open.spotify.com/track/old"
         )
-        let dated = alarm(hour: 8, minute: 15, label: "Once", firesOnceAt: ringsOn, enabled: false)
-        let oneShot = alarm(hour: 21, minute: 5, label: "Trip", schedule: .oneShot(fireAt: oneShotAt), enabled: true)
+        let dated = alarm(hour: 8, minute: 15, label: "Once", enabled: false, firesOnceAt: ringsOn)
+        let oneShot = alarm(hour: 21, minute: 5, label: "Trip", enabled: true, schedule: .oneShot(fireAt: oneShotAt))
         let gone = alarm(hour: 5, minute: 0, label: "Removed")
         let orphan = alarm(hour: 4, minute: 45, label: "Loose", group: missingGroup, enabled: true)
         let saved = AlarmHistoryVersion(
