@@ -743,6 +743,22 @@ final class AppModel {
         Task { await reschedule(requestAccess: true) }
     }
 
+    /// Saves the current own alarms as the one manual copy, or replaces that copy on a later tap.
+    func saveManualAlarmHistory() {
+        guard store.canPersist else { return }
+        let updated = AlarmHistoryLog.savingManual(
+            alarms: snapshot.library.alarms,
+            into: alarmHistory,
+            at: .now,
+            calendar: .current
+        )
+        guard updated != alarmHistory else { return }
+        alarmHistory = updated
+        alarmHistory.save(to: .standard)
+        guard !applyingCloud else { return }
+        schedulePersonalPush()
+    }
+
     func setCollaborationPaused(_ paused: Bool, for contact: SharingContact) async {
         let now = Date()
         let actor = snapshot.profile.id

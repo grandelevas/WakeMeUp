@@ -350,13 +350,335 @@ final class AlarmHistoryTests: XCTestCase {
         defaults.removePersistentDomain(forName: name)
     }
 
+    func testFirstManualSaveStoresTheCurrentOwnAlarms() throws {
+        let manualID = UUID(uuidString: "00000000-0000-0000-0000-0000000000b1")!
+        let morning = alarm(hour: 6, minute: 30, days: [.monday], label: "Work", sound: "rise")
+        let friend = alarm(
+            hour: 9,
+            minute: 0,
+            label: "From Ola",
+            origin: .remote(senderID: UUID(), senderName: "Ola", commandID: UUID())
+        )
+        var later = morning
+        later.schedule = .wallClock(hour: 19, minute: 30, repeatDays: [])
+        let automatic = AlarmHistoryLog.recording(
+            previous: [morning, friend],
+            next: [later, friend],
+            into: AlarmHistoryLog(),
+            at: now,
+            calendar: calendar,
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000b2")!
+        )
+        XCTAssertNil(automatic.manualCopy)
+
+        let saved = AlarmHistoryLog.savingManual(
+            alarms: [later, friend],
+            into: automatic,
+            at: now.addingTimeInterval(30),
+            calendar: calendar,
+            id: manualID
+        )
+        let manual = try XCTUnwrap(saved.manualCopy)
+        XCTAssertEqual(manual.id, manualID)
+        XCTAssertTrue(manual.manual)
+        XCTAssertFalse(manual.beforeMassChange)
+        XCTAssertEqual(manual.capturedAt, now.addingTimeInterval(30))
+        XCTAssertEqual(manual.alarms.map(\.id), [morning.id])
+        XCTAssertEqual(manual.alarms.first?.hour, 19)
+        XCTAssertEqual(manual.alarms.first?.minute, 30)
+        XCTAssertEqual(manual.alarms.first?.soundID, "rise")
+        XCTAssertEqual(saved.versions.filter(\.manual).count, 1)
+        let earlier = try XCTUnwrap(saved.versions.first { $0.id == automatic.versions[0].id })
+        XCTAssertFalse(earlier.manual)
+        XCTAssertEqual(earlier.alarms.first?.hour, 6)
+        XCTAssertEqual(earlier.alarms.first?.minute, 30)
+
+        let friendsOnly = AlarmHistoryLog.savingManual(
+            alarms: [friend],
+            into: AlarmHistoryLog(),
+            at: now,
+            calendar: calendar,
+            id: manualID
+        )
+        XCTAssertEqual(friendsOnly.manualCopy?.alarms, [])
+        XCTAssertEqual(friendsOnly.manualCopy?.id, manualID)
+
+        let json = try XCTUnwrap(AlarmHistoryLog.json(saved))
+        XCTAssertTrue(json.contains("\"manual\":true"))
+        XCTAssertFalse(json.contains("personal-library"))
+        XCTAssertEqual(AlarmHistoryRecord.name, "personal-alarm-history")
+        XCTAssertEqual(AlarmHistoryRecord.field, "grantJSON")
+        XCTAssertEqual(AlarmHistoryLog.decode(json), saved)
+        var legacy = json.replacingOccurrences(of: ",\"manual\":true", with: "")
+        legacy = legacy.replacingOccurrences(of: ",\"manual\":false", with: "")
+        XCTAssertFalse(legacy.contains("\"manual\""))
+        let decoded = try XCTUnwrap(AlarmHistoryLog.decode(legacy))
+        XCTAssertTrue(decoded.versions.allSatisfy { !$0.manual })
+        XCTAssertEqual(
+            decoded.versions.map(\.id).sorted { $0.uuidString < $1.uuidString },
+            saved.versions.map(\.id).sorted { $0.uuidString < $1.uuidString }
+        )
+        XCTAssertEqual(
+            decoded.versions.first { $0.id == manualID }?.alarms,
+            manual.alarms
+        )
+    }
+
+    func testUpdatingTheManualCopyOverwritesOnlyThatCopy() throws {
+        let manualID = UUID(uuidString: "00000000-0000-0000-0000-0000000000a1")!
+        let automaticID = UUID(uuidString: "00000000-0000-0000-0000-0000000000a2")!
+        let morning = alarm(hour: 6, minute: 30, days: [.monday], label: "Work")
+        let school = alarm(hour: 7, minute: 0, days: [.friday], label: "School")
+        var morningLater = morning
+        morningLater.schedule = .wallClock(hour: 6, minute: 45, repeatDays: [.monday])
+        let automatic = AlarmHistoryLog.recording(
+            previous: [morning, school],
+            next: [morningLater, school],
+            into: AlarmHistoryLog(),
+            at: now,
+            calendar: calendar,
+            id: automaticID
+        )
+        XCTAssertFalse(automatic.versions[0].beforeMassChange)
+        let saved = AlarmHistoryLog.savingManual(
+            alarms: [morning, school],
+            into: automatic,
+            at: now.addingTimeInterval(60),
+            calendar: calendar,
+            id: manualID
+        )
+        XCTAssertEqual(saved.manualCopy?.alarms, automatic.versions[0].alarms)
+
+        let bad = [morning, school].map { alarm -> Alarm in
+            var copy = alarm
+            copy.schedule = .wallClock(hour: 19, minute: 30, repeatDays: [])
+            return copy
+        }
+        let afterEdit = AlarmHistoryLog.recording(
+            previous: [morning, school],
+            next: bad,
+            into: saved,
+            at: now.addingTimeInterval(120),
+            calendar: calendar,
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000a3")!
+        )
+        let untouched = try XCTUnwrap(afterEdit.manualCopy)
+        XCTAssertEqual(untouched.id, manualID)
+        XCTAssertFalse(untouched.beforeMassChange)
+        XCTAssertEqual(untouched.alarms.first { $0.id == morning.id }?.minute, 30)
+        XCTAssertEqual(untouched.alarms.first { $0.id == school.id }?.hour, 7)
+        let flagged = try XCTUnwrap(afterEdit.versions.first { $0.id == automaticID })
+        XCTAssertFalse(flagged.manual)
+        XCTAssertTrue(flagged.beforeMassChange)
+        XCTAssertEqual(flagged.alarms.first { $0.id == morning.id }?.minute, 30)
+        XCTAssertEqual(afterEdit.versions.filter(\.manual).count, 1)
+        XCTAssertFalse(afterEdit.versions.contains { $0.id == UUID(uuidString: "00000000-0000-0000-0000-0000000000a3") })
+
+        let updated = AlarmHistoryLog.savingManual(
+            alarms: bad,
+            into: afterEdit,
+            at: now.addingTimeInterval(180),
+            calendar: calendar,
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000a4")!
+        )
+        XCTAssertEqual(updated.versions.filter(\.manual).map(\.id), [manualID])
+        let replaced = try XCTUnwrap(updated.manualCopy)
+        XCTAssertEqual(replaced.capturedAt, now.addingTimeInterval(180))
+        XCTAssertEqual(replaced.alarms.first { $0.id == morning.id }?.hour, 19)
+        XCTAssertEqual(replaced.alarms.first { $0.id == morning.id }?.minute, 30)
+        XCTAssertEqual(replaced.alarms.first { $0.id == school.id }?.hour, 19)
+        let stillThere = try XCTUnwrap(updated.versions.first { $0.id == automaticID })
+        XCTAssertFalse(stillThere.manual)
+        XCTAssertEqual(stillThere.alarms.first { $0.id == morning.id }?.minute, 30)
+        XCTAssertTrue(stillThere.beforeMassChange)
+
+        var remote = replaced
+        remote.capturedAt = now.addingTimeInterval(300)
+        remote.alarms = AlarmHistoryAlarm.capturing([morningLater, school], calendar: calendar)
+        let merged = AlarmHistoryLog.merge(
+            local: updated,
+            remote: AlarmHistoryLog(versions: [remote]),
+            now: now.addingTimeInterval(300),
+            calendar: calendar
+        )
+        XCTAssertEqual(merged.manualCopy?.id, manualID)
+        XCTAssertEqual(merged.manualCopy?.alarms.first { $0.id == morning.id }?.minute, 45)
+        XCTAssertEqual(merged.versions.first { $0.id == automaticID }?.alarms.first { $0.id == morning.id }?.minute, 30)
+
+        var stripped = try XCTUnwrap(merged.manualCopy)
+        stripped.manual = false
+        stripped.capturedAt = now.addingTimeInterval(400)
+        stripped.alarms = AlarmHistoryAlarm.capturing(bad, calendar: calendar)
+        let kept = AlarmHistoryLog.merge(
+            local: merged,
+            remote: AlarmHistoryLog(versions: [stripped]),
+            now: now.addingTimeInterval(400),
+            calendar: calendar
+        )
+        XCTAssertTrue(kept.manualCopy?.manual ?? false)
+        XCTAssertEqual(kept.manualCopy?.alarms.first { $0.id == morning.id }?.minute, 45)
+
+        let otherID = UUID(uuidString: "00000000-0000-0000-0000-0000000000a5")!
+        let otherPhone = AlarmHistoryLog.savingManual(
+            alarms: bad,
+            into: AlarmHistoryLog(),
+            at: now.addingTimeInterval(90),
+            calendar: calendar,
+            id: otherID
+        )
+        let collapsed = AlarmHistoryLog.merge(
+            local: saved,
+            remote: otherPhone,
+            now: now.addingTimeInterval(90),
+            calendar: calendar
+        )
+        XCTAssertEqual(collapsed.versions.filter(\.manual).map(\.id), [otherID])
+        XCTAssertTrue(collapsed.versions.contains { $0.id == manualID && !$0.manual })
+    }
+
+    func testPruningDoesNotRemoveTheManualCopy() {
+        let manualID = UUID(uuidString: "00000000-0000-0000-0000-0000000000c1")!
+        let manual = version(
+            id: manualID,
+            at: now.addingTimeInterval(-40 * 24 * 60 * 60),
+            hour: 6,
+            minute: 30,
+            mass: false,
+            manual: true
+        )
+        var versions = [manual]
+        var sameDayIDs: [UUID] = []
+        for hour in 1...12 {
+            let id = UUID()
+            sameDayIDs.append(id)
+            versions.append(version(
+                id: id,
+                at: date(year: 2026, month: 12, day: 10, hour: hour, minute: 0),
+                hour: 19,
+                minute: 30,
+                mass: false
+            ))
+        }
+        let staleID = UUID(uuidString: "00000000-0000-0000-0000-0000000000c2")!
+        versions.append(version(
+            id: staleID,
+            at: date(year: 2026, month: 11, day: 1, hour: 8, minute: 0),
+            hour: 5,
+            minute: 0,
+            mass: true
+        ))
+        for day in 1...20 {
+            versions.append(version(
+                id: UUID(),
+                at: date(year: 2026, month: 11, day: 20, hour: 15, minute: 0).addingTimeInterval(TimeInterval(day) * 24 * 60 * 60),
+                hour: 7,
+                minute: day,
+                mass: false
+            ))
+        }
+
+        let onlyManual = AlarmHistoryLog(versions: [manual]).pruned(now: now, calendar: calendar)
+        XCTAssertEqual(onlyManual.manualCopy?.id, manualID)
+        XCTAssertEqual(onlyManual.versions.map(\.id), [manualID])
+
+        let pruned = AlarmHistoryLog(versions: versions).pruned(now: now, calendar: calendar)
+        XCTAssertEqual(pruned.versions.filter(\.manual).map(\.id), [manualID])
+        XCTAssertEqual(pruned.manualCopy?.alarms.first?.hour, 6)
+        XCTAssertEqual(pruned.manualCopy?.alarms.first?.minute, 30)
+        XCTAssertFalse(pruned.versions.contains { $0.id == staleID })
+        XCTAssertFalse(pruned.versions.contains { $0.id == sameDayIDs[0] })
+        XCTAssertTrue(pruned.versions.contains { $0.id == sameDayIDs[11] })
+        XCTAssertLessThanOrEqual(pruned.versions.filter { !$0.manual }.count, AlarmHistoryLimits.maxVersions)
+
+        let hugeLabel = String(repeating: "a", count: 120_000)
+        let ordinaryID = UUID(uuidString: "00000000-0000-0000-0000-0000000000c3")!
+        let newestID = UUID(uuidString: "00000000-0000-0000-0000-0000000000c4")!
+        let hugeManual = version(
+            id: manualID,
+            at: now.addingTimeInterval(-3_600),
+            hour: 6,
+            minute: 15,
+            mass: false,
+            label: hugeLabel,
+            manual: true
+        )
+        let ordinary = version(
+            id: ordinaryID,
+            at: now.addingTimeInterval(-1_800),
+            hour: 8,
+            minute: 0,
+            mass: false
+        )
+        let newest = version(
+            id: newestID,
+            at: now,
+            hour: 19,
+            minute: 30,
+            mass: false,
+            label: hugeLabel
+        )
+        let fitted = AlarmHistoryLog(versions: [hugeManual, ordinary, newest]).pruned(now: now, calendar: calendar)
+        XCTAssertEqual(fitted.manualCopy?.id, manualID)
+        XCTAssertEqual(fitted.manualCopy?.alarms.first?.minute, 15)
+        XCTAssertTrue(fitted.versions.contains { $0.id == newestID })
+        XCTAssertFalse(fitted.versions.contains { $0.id == ordinaryID })
+    }
+
+    func testRestorePutsBackTheManualCopy() throws {
+        let manualID = UUID(uuidString: "00000000-0000-0000-0000-0000000000d1")!
+        let morning = alarm(hour: 6, minute: 30, days: [.monday], label: "Work", sound: "rise", enabled: true)
+        let evening = alarm(hour: 21, minute: 0, label: "Evening", enabled: false)
+        let friend = alarm(
+            hour: 9,
+            minute: 0,
+            label: "From Ola",
+            origin: .remote(senderID: UUID(), senderName: "Ola", commandID: UUID())
+        )
+        let saved = AlarmHistoryLog.savingManual(
+            alarms: [morning, evening, friend],
+            into: AlarmHistoryLog(),
+            at: now.addingTimeInterval(-3_600),
+            calendar: calendar,
+            id: manualID
+        )
+        let manual = try XCTUnwrap(saved.manualCopy)
+        XCTAssertFalse(manual.alarms.contains { $0.id == friend.id })
+
+        var changed = morning
+        changed.schedule = .wallClock(hour: 19, minute: 30, repeatDays: [])
+        changed.label = "Late"
+        changed.soundID = "classic"
+        changed.isEnabled = false
+        let newer = alarm(hour: 10, minute: 0, label: "Added later", enabled: true)
+        let plan = AlarmHistoryRestore.plan(
+            version: manual,
+            alarms: [changed, evening, newer, friend],
+            groups: [],
+            calendar: calendar
+        )
+        XCTAssertEqual(plan.updatedCount, 1)
+        XCTAssertEqual(plan.newerOwnCount, 1)
+        XCTAssertEqual(plan.removedCount, 0)
+        XCTAssertEqual(plan.alarms.map(\.id), [changed.id, evening.id, newer.id, friend.id])
+
+        let restored = try XCTUnwrap(plan.alarms.first { $0.id == morning.id })
+        XCTAssertEqual(restored.schedule, .wallClock(hour: 6, minute: 30, repeatDays: [.monday]))
+        XCTAssertEqual(restored.label, "Work")
+        XCTAssertEqual(restored.soundID, "rise")
+        XCTAssertTrue(restored.isEnabled)
+        XCTAssertEqual(try XCTUnwrap(plan.alarms.first { $0.id == evening.id }), evening)
+        XCTAssertEqual(try XCTUnwrap(plan.alarms.first { $0.id == newer.id }), newer)
+        XCTAssertEqual(try XCTUnwrap(plan.alarms.first { $0.id == friend.id }), friend)
+    }
+
     private func version(
         id: UUID,
         at date: Date,
         hour: Int,
         minute: Int,
         mass: Bool,
-        label: String = "Alarm"
+        label: String = "Alarm",
+        manual: Bool = false
     ) -> AlarmHistoryVersion {
         AlarmHistoryVersion(
             id: id,
@@ -373,7 +695,8 @@ final class AlarmHistoryTests: XCTestCase {
                 soundID: "classic",
                 label: label,
                 groupID: nil
-            )]
+            )],
+            manual: manual
         )
     }
 

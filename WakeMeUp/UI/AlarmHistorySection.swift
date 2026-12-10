@@ -6,19 +6,40 @@ struct AlarmHistorySection: View {
 
     var body: some View {
         Section {
+            Button {
+                model.saveManualAlarmHistory()
+            } label: {
+                Group {
+                    if model.alarmHistory.manualCopy == nil {
+                        Text("alarmHistory.manual.save")
+                    } else {
+                        Text("alarmHistory.manual.update")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .accessibilityIdentifier("alarm-history-manual-save")
             if model.alarmHistory.versions.isEmpty {
                 Text("alarmHistory.empty")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(model.alarmHistory.versions) { version in
+                ForEach(listedVersions) { version in
                     Button {
                         pendingVersionID = version.id
                     } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(version.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                                    .foregroundStyle(.primary)
+                                if version.manual {
+                                    Text("alarmHistory.manual.mark")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(manualWhen(version))
+                                        .foregroundStyle(.primary)
+                                } else {
+                                    Text(version.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                                        .foregroundStyle(.primary)
+                                }
                                 Text(times(of: version))
                                     .font(.subheadline)
                                     .foregroundStyle(.secondary)
@@ -66,9 +87,25 @@ struct AlarmHistorySection: View {
         )
     }
 
+    /// The manual copy stays at the top. The other copies stay newest first.
+    private var listedVersions: [AlarmHistoryVersion] {
+        model.alarmHistory.versions.sorted { lhs, rhs in
+            if lhs.manual != rhs.manual { return lhs.manual }
+            if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt > rhs.capturedAt }
+            return lhs.id.uuidString > rhs.id.uuidString
+        }
+    }
+
     private var pendingVersion: AlarmHistoryVersion? {
         guard let pendingVersionID else { return nil }
         return model.alarmHistory.versions.first { $0.id == pendingVersionID }
+    }
+
+    private func manualWhen(_ version: AlarmHistoryVersion) -> String {
+        String(
+            format: String(localized: "alarmHistory.manual.when"),
+            version.capturedAt.formatted(date: .abbreviated, time: .shortened)
+        )
     }
 
     private func confirmation(for version: AlarmHistoryVersion) -> String {

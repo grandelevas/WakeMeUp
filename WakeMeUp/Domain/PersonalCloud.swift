@@ -295,7 +295,7 @@ enum PersonalCloudRecord {
 }
 
 enum AlarmHistoryRecord {
-    /// Earlier copies of this phone's own alarms. A second private `WMRoot` record, same `grantJSON` field, so saving the personal library cannot erase them and Production needs no new field. The name does not start with `grant-`, so this is not a share.
+    /// Earlier copies of this phone's own alarms, including the one copy saved by hand. A second private `WMRoot` record, same `grantJSON` field, so saving the personal library cannot erase them and Production needs no new field. The name does not start with `grant-`, so this is not a share.
     static let type = PersonalCloudRecord.type
     static let name = "personal-alarm-history"
     static let field = PersonalCloudRecord.field
