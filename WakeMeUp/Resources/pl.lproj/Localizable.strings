@@ -400,10 +400,14 @@
 "settings.banner" = "Alarmy nie zadzwonią, dopóki nie pozwolisz Wakito ich planować.";
 "alarmHistory.title" = "Wcześniejsze kopie alarmów";
 "alarmHistory.empty" = "Nie ma jeszcze wcześniejszych kopii. Pierwsza zapisze się, gdy alarmy się zmienią.";
-"alarmHistory.footer" = "Kopia zapisuje się, gdy alarmy się zmienią, i zostaje w iCloud, więc jest na miejscu po ponownym zainstalowaniu aplikacji. Zostają kopie z około dwóch ostatnich tygodni. Kopia sprzed jednoczesnej zmiany kilku alarmów zostaje przez trzy tygodnie, a najnowsza kopia zostaje zawsze. Nic nie jest przywracane, dopóki nie stukniesz kopii i nie potwierdzisz.";
-"alarmHistory.footer.local" = "Kopia zapisuje się na tym iPhonie, gdy alarmy się zmienią. Z iCloud kopie zostają po ponownym zainstalowaniu aplikacji. Nic nie jest przywracane, dopóki nie stukniesz kopii i nie potwierdzisz.";
+"alarmHistory.footer" = "Kopia zapisuje się, gdy alarmy się zmienią, i zostaje w iCloud, więc jest na miejscu po ponownym zainstalowaniu aplikacji. Zostają kopie z około dwóch ostatnich tygodni. Kopia sprzed jednoczesnej zmiany kilku alarmów zostaje przez trzy tygodnie, a najnowsza kopia zostaje zawsze. Nic nie jest przywracane, dopóki nie stukniesz kopii i nie potwierdzisz. „Zapisz kopie alarmów” zapisuje jedną kopię alarmów takich, jakie są teraz. „Uaktualnij kopie alarmów” zastępuje tylko tę kopię. Zostaje w iCloud razem z pozostałymi i nie znika, gdy starsze automatyczne kopie są usuwane.";
+"alarmHistory.footer.local" = "Kopia zapisuje się na tym iPhonie, gdy alarmy się zmienią. Z iCloud kopie zostają po ponownym zainstalowaniu aplikacji. Nic nie jest przywracane, dopóki nie stukniesz kopii i nie potwierdzisz. „Zapisz kopie alarmów” zapisuje jedną kopię alarmów takich, jakie są teraz. „Uaktualnij kopie alarmów” zastępuje tylko tę kopię. Ta kopia nie znika, gdy starsze automatyczne kopie są usuwane.";
 "alarmHistory.count" = "Alarmy: %d";
 "alarmHistory.beforeMany" = "Zapisane tuż przed zmianą kilku alarmów";
+"alarmHistory.manual.save" = "Zapisz kopie alarmów";
+"alarmHistory.manual.update" = "Uaktualnij kopie alarmów";
+"alarmHistory.manual.mark" = "Kopia ręczna";
+"alarmHistory.manual.when" = "Zapisana lub uaktualniona %@";
 "alarmHistory.restore" = "Przywróć";
 "alarmHistory.confirm.title" = "Przywrócić tę kopię?";
 "alarmHistory.confirm.body" = "To przywraca godzinę, dni powtarzania, datę, stan włączony lub wyłączony, dźwięk, nazwę i grupę u %1$d alarmów. Alarmy dodane później: %2$d. Zostają i nie są usuwane. Alarmy z tej kopii, które zostały usunięte: %3$d. Nie wrócą. Alarmy od innych osób zostają bez zmian.";

@@ -1,9 +1,10 @@
 import Foundation
 
-/// How many earlier copies to keep. The newest copy is never discarded.
+/// How many earlier copies to keep. The newest automatic copy is never discarded.
 /// A copy taken just before several alarms change together is kept even when later edits would otherwise push it out.
+/// The one copy saved by hand is kept as well, at any age, and it does not take a slot from these automatic copies.
 enum AlarmHistoryLimits {
-    /// Copies older than this are dropped, except the newest one.
+    /// Copies older than this are dropped, except the newest automatic one. The manual copy is kept separately.
     static let retentionDays = 21
     /// One copy for each of the most recent days inside the retention window.
     static let dailyCount = 14
@@ -78,13 +79,57 @@ struct AlarmHistoryVersion: Codable, Equatable, Identifiable {
     var capturedAt: Date
     /// True when this copy is the state from immediately before one edit changed more than one alarm.
     var beforeMassChange: Bool
+    /// True for the one copy the owner saved from Settings. Automatic copies leave this false.
+    /// Copies saved before this existed omit the key and are not manual.
+    var manual: Bool
     var alarms: [AlarmHistoryAlarm]
+
+    init(
+        id: UUID,
+        capturedAt: Date,
+        beforeMassChange: Bool,
+        alarms: [AlarmHistoryAlarm],
+        manual: Bool = false
+    ) {
+        self.id = id
+        self.capturedAt = capturedAt
+        self.beforeMassChange = beforeMassChange
+        self.alarms = alarms
+        self.manual = manual
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, capturedAt, beforeMassChange, manual, alarms
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        capturedAt = try container.decode(Date.self, forKey: .capturedAt)
+        beforeMassChange = try container.decode(Bool.self, forKey: .beforeMassChange)
+        manual = try container.decodeIfPresent(Bool.self, forKey: .manual) ?? false
+        alarms = try container.decode([AlarmHistoryAlarm].self, forKey: .alarms)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(capturedAt, forKey: .capturedAt)
+        try container.encode(beforeMassChange, forKey: .beforeMassChange)
+        try container.encode(manual, forKey: .manual)
+        try container.encode(alarms, forKey: .alarms)
+    }
 }
 
 struct AlarmHistoryLog: Codable, Equatable {
     var versions: [AlarmHistoryVersion] = []
 
     static let storageKey = "wakito.alarm.history"
+
+    /// The single copy saved from Settings, after pruning has collapsed any duplicates.
+    var manualCopy: AlarmHistoryVersion? {
+        versions.first { $0.manual }
+    }
 
     /// Appends the own alarms from `previous` when their restorable fields differ from `next`.
     /// The new state is not what gets stored. A later save of that new state cannot replace this copy.
@@ -101,7 +146,7 @@ struct AlarmHistoryLog: Codable, Equatable {
         guard before != after, !before.isEmpty else { return log }
         let massChange = changedCount(previous: before, next: after) >= AlarmHistoryLimits.massChangeMinimum
         var copy = log.normalized()
-        if let index = newestIndex(in: copy.versions), copy.versions[index].alarms == before {
+        if let index = newestAutomaticIndex(in: copy.versions), copy.versions[index].alarms == before {
             guard massChange, !copy.versions[index].beforeMassChange else { return copy }
             copy.versions[index].beforeMassChange = true
             return copy.pruned(now: now, calendar: calendar)
@@ -113,6 +158,33 @@ struct AlarmHistoryLog: Codable, Equatable {
             alarms: before
         ))
         return copy.pruned(now: now, calendar: calendar)
+    }
+
+    /// Stores the owner's alarms as they are now. The first call adds one manual copy.
+    /// A later call keeps that copy's id and replaces its alarms and date. Automatic copies are left as they are.
+    static func savingManual(
+        alarms: [Alarm],
+        into log: AlarmHistoryLog,
+        at now: Date,
+        calendar: Calendar,
+        id: UUID = UUID()
+    ) -> AlarmHistoryLog {
+        let captured = AlarmHistoryAlarm.capturing(alarms, calendar: calendar)
+        var versions = collapsingManualCopies(log.normalized().versions)
+        if let index = versions.firstIndex(where: { $0.manual }) {
+            versions[index].alarms = captured
+            versions[index].capturedAt = timestamp(now)
+            versions[index].manual = true
+        } else {
+            versions.append(AlarmHistoryVersion(
+                id: id,
+                capturedAt: timestamp(now),
+                beforeMassChange: false,
+                alarms: captured,
+                manual: true
+            ))
+        }
+        return AlarmHistoryLog(versions: versions).pruned(now: now, calendar: calendar)
     }
 
     /// Union by copy id. A history that only contains the state after a mass change does not erase the copy from before it.
@@ -141,8 +213,25 @@ struct AlarmHistoryLog: Codable, Equatable {
     }
 
     func pruned(now: Date, calendar: Calendar) -> AlarmHistoryLog {
+        let collapsed = Self.collapsingManualCopies(normalized().versions)
+        let manuals = collapsed.filter(\.manual)
+        let automatic = Self.prunedAutomatic(collapsed.filter { !$0.manual }, now: now, calendar: calendar)
+        guard let manual = manuals.first else { return automatic }
+        guard let newestAutomatic = automatic.versions.first else {
+            return AlarmHistoryLog(versions: [manual])
+        }
+        let combined = Self.fitted(automatic.versions + [manual], newestID: newestAutomatic.id)
+        return AlarmHistoryLog(versions: combined.sorted(by: Self.newestFirst))
+    }
+
+    /// Retention for copies taken automatically. The manual copy is not part of this count.
+    private static func prunedAutomatic(
+        _ versions: [AlarmHistoryVersion],
+        now: Date,
+        calendar: Calendar
+    ) -> AlarmHistoryLog {
         let cutoff = now.addingTimeInterval(-TimeInterval(AlarmHistoryLimits.retentionDays * 24 * 60 * 60))
-        let sorted = normalized().versions.sorted(by: Self.newestFirst)
+        let sorted = versions.sorted(by: newestFirst)
         guard let newest = sorted.first else { return AlarmHistoryLog() }
         let eligible = sorted.filter { $0.id == newest.id || $0.capturedAt >= cutoff }
         var keep: Set<UUID> = [newest.id]
@@ -164,9 +253,9 @@ struct AlarmHistoryLog: Codable, Equatable {
             keep.insert(version.id)
         }
         var kept = eligible.filter { keep.contains($0.id) }
-        kept = Self.capped(kept, newestID: newest.id)
-        kept = Self.fitted(kept, newestID: newest.id)
-        return AlarmHistoryLog(versions: kept.sorted(by: Self.newestFirst))
+        kept = capped(kept, newestID: newest.id)
+        kept = fitted(kept, newestID: newest.id)
+        return AlarmHistoryLog(versions: kept.sorted(by: newestFirst))
     }
 
     func normalized() -> AlarmHistoryLog {
@@ -228,7 +317,24 @@ struct AlarmHistoryLog: Codable, Equatable {
     }
 
     /// Same id with different alarms: keep the copy from before a mass change, otherwise the fuller one, otherwise the one already stored.
+    /// A manual copy is never replaced by an automatic copy of the same id. Two manual writes keep the later one.
     private static func preferred(_ current: AlarmHistoryVersion, _ incoming: AlarmHistoryVersion) -> AlarmHistoryVersion {
+        if current.manual || incoming.manual {
+            var winner: AlarmHistoryVersion
+            switch (current.manual, incoming.manual) {
+            case (true, false):
+                winner = current
+            case (false, true):
+                winner = incoming
+            default:
+                winner = incoming.capturedAt > current.capturedAt ? incoming : current
+            }
+            winner.manual = true
+            if current.alarms == incoming.alarms {
+                winner.beforeMassChange = current.beforeMassChange || incoming.beforeMassChange
+            }
+            return winner
+        }
         if current.alarms == incoming.alarms {
             if incoming.beforeMassChange && !current.beforeMassChange { return incoming }
             return current
@@ -242,12 +348,30 @@ struct AlarmHistoryLog: Codable, Equatable {
         return current
     }
 
-    private static func newestIndex(in versions: [AlarmHistoryVersion]) -> Int? {
-        versions.indices.max { lhs, rhs in
+    /// The newest copy that was taken automatically. A manual copy is not updated in its place.
+    private static func newestAutomaticIndex(in versions: [AlarmHistoryVersion]) -> Int? {
+        versions.indices.filter { !versions[$0].manual }.max { lhs, rhs in
             if versions[lhs].capturedAt != versions[rhs].capturedAt {
                 return versions[lhs].capturedAt < versions[rhs].capturedAt
             }
             return versions[lhs].id.uuidString < versions[rhs].id.uuidString
+        }
+    }
+
+    /// More than one manual flag can arrive when two phones saved before they synced. The later one stays manual.
+    private static func collapsingManualCopies(_ versions: [AlarmHistoryVersion]) -> [AlarmHistoryVersion] {
+        let manuals = versions.filter(\.manual)
+        guard manuals.count > 1, let keep = manuals.max(by: { lhs, rhs in
+            if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt < rhs.capturedAt }
+            return lhs.id.uuidString < rhs.id.uuidString
+        }) else {
+            return versions
+        }
+        return versions.map { version in
+            guard version.manual, version.id != keep.id else { return version }
+            var copy = version
+            copy.manual = false
+            return copy
         }
     }
 
@@ -263,15 +387,15 @@ struct AlarmHistoryLog: Codable, Equatable {
                 if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt < rhs.capturedAt }
                 return lhs.id.uuidString < rhs.id.uuidString
             }
-            let drop = oldestFirst.first { $0.id != newestID && !$0.beforeMassChange }
-                ?? oldestFirst.first { $0.id != newestID }
+            let drop = oldestFirst.first { $0.id != newestID && !$0.manual && !$0.beforeMassChange }
+                ?? oldestFirst.first { $0.id != newestID && !$0.manual }
             guard let drop else { break }
             kept.removeAll { $0.id == drop.id }
         }
         return kept
     }
 
-    /// Drops the oldest ordinary copies first. The newest copy, then copies from before a mass change, stay until the JSON fits.
+    /// Drops the oldest ordinary copies first. The newest automatic copy, the manual copy, then copies from before a mass change, stay until the JSON fits.
     private static func fitted(_ versions: [AlarmHistoryVersion], newestID: UUID) -> [AlarmHistoryVersion] {
         var kept = versions
         func tooBig() -> Bool {
@@ -283,8 +407,8 @@ struct AlarmHistoryLog: Codable, Equatable {
                 if lhs.capturedAt != rhs.capturedAt { return lhs.capturedAt < rhs.capturedAt }
                 return lhs.id.uuidString < rhs.id.uuidString
             }
-            let drop = oldestFirst.first { $0.id != newestID && !$0.beforeMassChange }
-                ?? oldestFirst.first { $0.id != newestID }
+            let drop = oldestFirst.first { $0.id != newestID && !$0.manual && !$0.beforeMassChange }
+                ?? oldestFirst.first { $0.id != newestID && !$0.manual }
             guard let drop else { break }
             kept.removeAll { $0.id == drop.id }
         }
