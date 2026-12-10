@@ -65,7 +65,7 @@
 "alarms.select" = "Select";
 "alarms.changeSound" = "Change sound";
 "alarms.changeSoundCount" = "Change sound (%lld)";
-"alarms.changeSelectionCount" = "Change alarm (%lld)";
+"alarms.changeSelectionCount" = "Edit (%lld)";
 "alarms.bulk.title" = "Change selected";
 "alarms.bulk.help" = "The values shown are from one selected alarm. Only what you change is saved. Everything else stays as it is on each alarm.";
 "alarms.bulk.applyLabel" = "Also change the label";
