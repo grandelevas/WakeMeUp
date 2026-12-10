@@ -335,36 +335,145 @@ enum GroupAlarmCandidates {
 }
 
 struct BulkAlarmPatch: Equatable {
-    var hour: Int
-    var minute: Int
-    var repeatDays: Set<Weekday>
-    var soundID: String
-    var snoozeEnabled: Bool
-    var snoozeMinutes: Int
+    /// Nil leaves that setting as it already is on each alarm.
+    var hour: Int?
+    var minute: Int?
+    /// Nil leaves each alarm's repeat days alone. An empty set means "do not repeat".
+    var repeatDays: Set<Weekday>?
+    var soundID: String?
+    var snoozeEnabled: Bool?
+    var snoozeMinutes: Int?
     var label: String
+    /// The label is copied only when this is true. The text field starts from one alarm, so it is opt-in.
     var applyLabel: Bool
+
+    init(
+        hour: Int? = nil,
+        minute: Int? = nil,
+        repeatDays: Set<Weekday>? = nil,
+        soundID: String? = nil,
+        snoozeEnabled: Bool? = nil,
+        snoozeMinutes: Int? = nil,
+        label: String = "",
+        applyLabel: Bool = false
+    ) {
+        self.hour = hour
+        self.minute = minute
+        self.repeatDays = repeatDays
+        self.soundID = soundID
+        self.snoozeEnabled = snoozeEnabled
+        self.snoozeMinutes = snoozeMinutes
+        self.label = label
+        self.applyLabel = applyLabel
+    }
 }
 
 enum BulkAlarmEdit {
+    /// The editor is filled in from one selected alarm. Only values that differ from that alarm are saved, so changing the ringtone does not copy its time onto the others.
+    /// Hour and minute are one setting: moving the clock writes both, even when only one of them differs from the seed.
+    static func patch(
+        from seed: Alarm,
+        hour: Int,
+        minute: Int,
+        repeatDays: Set<Weekday>,
+        soundID: String,
+        snoozeEnabled: Bool,
+        snoozeMinutes: Int,
+        label: String,
+        applyLabel: Bool
+    ) -> BulkAlarmPatch {
+        let timeChanged = hour != seed.schedule.hour || minute != seed.schedule.minute
+        let daysChanged = repeatDays != Set(seed.schedule.repeatDays)
+        return BulkAlarmPatch(
+            hour: timeChanged ? hour : nil,
+            minute: timeChanged ? minute : nil,
+            repeatDays: daysChanged ? repeatDays : nil,
+            soundID: soundID == seed.soundID ? nil : soundID,
+            snoozeEnabled: snoozeEnabled == seed.snoozeEnabled ? nil : snoozeEnabled,
+            snoozeMinutes: snoozeMinutes == seed.snoozeMinutes ? nil : snoozeMinutes,
+            label: label,
+            applyLabel: applyLabel
+        )
+    }
+
     static func applying(_ patch: BulkAlarmPatch, to alarm: Alarm, now: Date = .now, calendar: Calendar = .current) -> Alarm {
         var copy = alarm
-        let hour = min(23, max(0, patch.hour))
-        let minute = min(59, max(0, patch.minute))
-        let days = Array(patch.repeatDays).normalized()
-        let schedule = AlarmSchedule.wallClock(hour: hour, minute: minute, repeatDays: days)
-        copy.schedule = schedule
-        copy.soundID = patch.soundID
-        copy.snoozeEnabled = patch.snoozeEnabled
-        copy.snoozeMinutes = min(30, max(1, patch.snoozeMinutes))
+        let changesTime = patch.hour != nil || patch.minute != nil
+        let changesRepeat = patch.repeatDays != nil
+        if changesTime || changesRepeat {
+            let current = clock(of: alarm, calendar: calendar)
+            let hour = min(23, max(0, patch.hour ?? current.hour))
+            let minute = min(59, max(0, patch.minute ?? current.minute))
+            let days = patch.repeatDays.map { Array($0).normalized() } ?? alarm.schedule.repeatDays
+            if changesRepeat || !isOneShot(alarm) {
+                copy.schedule = .wallClock(hour: hour, minute: minute, repeatDays: days)
+            } else if case let .oneShot(fireAt) = alarm.schedule {
+                copy.schedule = .oneShot(
+                    fireAt: AlarmFireMoment.combining(day: fireAt, hour: hour, minute: minute, calendar: calendar)
+                )
+            }
+            copy.firesOnceAt = revisedFireDate(
+                alarm: alarm,
+                hour: hour,
+                minute: minute,
+                days: days,
+                changesRepeat: changesRepeat,
+                now: now,
+                calendar: calendar
+            )
+        }
+        if let soundID = patch.soundID {
+            copy.soundID = soundID
+        }
+        if let snoozeEnabled = patch.snoozeEnabled {
+            copy.snoozeEnabled = snoozeEnabled
+        }
+        if let snoozeMinutes = patch.snoozeMinutes {
+            copy.snoozeMinutes = min(30, max(1, snoozeMinutes))
+        }
         if patch.applyLabel {
             copy.label = patch.label.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        if days.isEmpty, let existing = alarm.firesOnceAt, existing > now {
-            copy.firesOnceAt = AlarmFireMoment.combining(day: existing, hour: hour, minute: minute, calendar: calendar)
-        } else {
-            copy.firesOnceAt = nil
-        }
         return copy
+    }
+
+    /// Repeat days in the edit clear a single date, unless the alarm is left as one-time with a future date: that day stays and takes the clock being saved. A time-only edit moves a future one-time date and leaves every other date alone.
+    private static func revisedFireDate(
+        alarm: Alarm,
+        hour: Int,
+        minute: Int,
+        days: [Weekday],
+        changesRepeat: Bool,
+        now: Date,
+        calendar: Calendar
+    ) -> Date? {
+        if changesRepeat {
+            if days.isEmpty, let existing = alarm.firesOnceAt, existing > now {
+                return AlarmFireMoment.combining(day: existing, hour: hour, minute: minute, calendar: calendar)
+            }
+            return nil
+        }
+        guard days.isEmpty, let existing = alarm.firesOnceAt, existing > now else {
+            return alarm.firesOnceAt
+        }
+        return AlarmFireMoment.combining(day: existing, hour: hour, minute: minute, calendar: calendar)
+    }
+
+    private static func isOneShot(_ alarm: Alarm) -> Bool {
+        if case .oneShot = alarm.schedule { return true }
+        return false
+    }
+
+    private static func clock(of alarm: Alarm, calendar: Calendar) -> (hour: Int, minute: Int) {
+        switch alarm.schedule {
+        case let .wallClock(hour, minute, _):
+            return (hour, minute)
+        case let .oneShot(fireAt):
+            return (
+                calendar.component(.hour, from: fireAt),
+                calendar.component(.minute, from: fireAt)
+            )
+        }
     }
 }
 

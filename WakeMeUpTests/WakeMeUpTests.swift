@@ -3374,7 +3374,8 @@ final class EditingUXTests: XCTestCase {
 
     func testBulkEditChangesTimeAndSettingsOnlyForTheSelection() {
         var library = AlarmLibrary()
-        let chosen = alarm(hour: 6, group: nil, label: "Chosen")
+        var chosen = alarm(hour: 6, group: nil, label: "Chosen")
+        chosen.firesOnceAt = Date(timeIntervalSince1970: 1_800_000_000)
         let other = alarm(hour: 8, group: nil, label: "Other")
         library.upsert(chosen)
         library.upsert(other)
@@ -3384,7 +3385,7 @@ final class EditingUXTests: XCTestCase {
             BulkAlarmPatch(
                 hour: 5,
                 minute: 30,
-                repeatDays: [.monday, .tuesday],
+                repeatDays: Set([.monday, .tuesday]),
                 soundID: "bell",
                 snoozeEnabled: false,
                 snoozeMinutes: 4,
@@ -3414,7 +3415,7 @@ final class EditingUXTests: XCTestCase {
             BulkAlarmPatch(
                 hour: 22,
                 minute: 15,
-                repeatDays: [],
+                repeatDays: Set<Weekday>(),
                 soundID: "classic",
                 snoozeEnabled: true,
                 snoozeMinutes: 9,
@@ -3429,6 +3430,505 @@ final class EditingUXTests: XCTestCase {
         XCTAssertEqual(updated.schedule.hour, 22)
         XCTAssertEqual(updated.schedule.minute, 15)
         XCTAssertNil(updated.firesOnceAt)
+    }
+
+    func testFullBulkEditMovesAFutureOneTimeDateOntoTheNewClock() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 6, minute: 0))!
+        let original = alarm(hour: 6, minute: 0, group: nil, label: "Keep", days: [], firesOnceAt: day)
+        let updated = BulkAlarmEdit.applying(
+            BulkAlarmPatch(
+                hour: 22,
+                minute: 15,
+                repeatDays: Set<Weekday>(),
+                soundID: "classic",
+                snoozeEnabled: true,
+                snoozeMinutes: 9,
+                label: "Ignored",
+                applyLabel: false
+            ),
+            to: original,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(updated.label, "Keep")
+        XCTAssertEqual(updated.schedule, .wallClock(hour: 22, minute: 15, repeatDays: []))
+        XCTAssertEqual(
+            updated.firesOnceAt,
+            AlarmFireMoment.combining(day: day, hour: 22, minute: 15, calendar: calendar)
+        )
+        XCTAssertEqual(updated.soundID, "classic")
+        XCTAssertEqual(updated.snoozeEnabled, true)
+        XCTAssertEqual(updated.snoozeMinutes, 9)
+    }
+
+    func testBulkSoundChangeLeavesTimeRepeatSnoozeAndDateOnEachAlarm() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let morningDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 6, minute: 15))!
+        let lateDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 22, minute: 40))!
+        var morning = alarm(
+            hour: 6,
+            minute: 15,
+            group: UUID(),
+            label: "Morning",
+            days: [.monday, .tuesday, .wednesday, .thursday, .friday],
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            firesOnceAt: morningDay
+        )
+        morning.note = "keys"
+        morning.videoFileID = "clip"
+        morning.countdownLead = 30
+        morning.isEnabled = false
+        morning.songLink = SongLink.parse("https://open.spotify.com/track/abc")
+        morning.origin = .remote(senderID: UUID(), senderName: "Akhi", commandID: UUID())
+        let late = alarm(
+            hour: 22,
+            minute: 40,
+            group: UUID(),
+            label: "Late",
+            days: [.saturday, .sunday],
+            soundID: "pulse",
+            snoozeEnabled: false,
+            snoozeMinutes: 4,
+            firesOnceAt: lateDay
+        )
+        var once = alarm(hour: 11, minute: 5, group: nil, label: "Once", days: [], soundID: "rise", snoozeEnabled: true, snoozeMinutes: 8)
+        let onceAt = calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 11, minute: 5))!
+        once.schedule = .oneShot(fireAt: onceAt)
+        once.firesOnceAt = onceAt
+        let untouched = alarm(hour: 8, minute: 0, group: nil, label: "Stay", days: [.wednesday], soundID: "chime")
+
+        let patch = BulkAlarmEdit.patch(
+            from: morning,
+            hour: morning.schedule.hour,
+            minute: morning.schedule.minute,
+            repeatDays: Set(morning.schedule.repeatDays),
+            soundID: "bell",
+            snoozeEnabled: morning.snoozeEnabled,
+            snoozeMinutes: morning.snoozeMinutes,
+            label: "Ignored",
+            applyLabel: false
+        )
+        XCTAssertNil(patch.hour)
+        XCTAssertNil(patch.minute)
+        XCTAssertNil(patch.repeatDays)
+        XCTAssertEqual(patch.soundID, "bell")
+        XCTAssertNil(patch.snoozeEnabled)
+        XCTAssertNil(patch.snoozeMinutes)
+        XCTAssertFalse(patch.applyLabel)
+
+        var library = AlarmLibrary()
+        library.upsert(morning)
+        library.upsert(late)
+        library.upsert(once)
+        library.upsert(untouched)
+        library.apply(patch, to: [morning.id, late.id, once.id], now: now, calendar: calendar)
+
+        var expectedMorning = morning
+        expectedMorning.soundID = "bell"
+        var expectedLate = late
+        expectedLate.soundID = "bell"
+        var expectedOnce = once
+        expectedOnce.soundID = "bell"
+        XCTAssertEqual(library.alarm(morning.id), expectedMorning)
+        XCTAssertEqual(library.alarm(late.id), expectedLate)
+        XCTAssertEqual(library.alarm(once.id), expectedOnce)
+        XCTAssertEqual(library.alarm(untouched.id), untouched)
+    }
+
+    func testBulkTimeChangeLeavesRepeatSnoozeSoundLabelAndMovesAOneTimeDate() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let seed = alarm(
+            hour: 6,
+            minute: 0,
+            group: nil,
+            label: "Seed",
+            days: [.monday, .tuesday, .wednesday, .thursday, .friday],
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9
+        )
+        let weekend = alarm(
+            hour: 8,
+            minute: 20,
+            group: nil,
+            label: "Weekend",
+            days: [.saturday, .sunday],
+            soundID: "pulse",
+            snoozeEnabled: false,
+            snoozeMinutes: 3
+        )
+        let datedDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 21, hour: 9, minute: 5))!
+        let dated = alarm(
+            hour: 9,
+            minute: 5,
+            group: nil,
+            label: "Dated",
+            days: [],
+            soundID: "rise",
+            snoozeEnabled: true,
+            snoozeMinutes: 8,
+            firesOnceAt: datedDay
+        )
+        let shotDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 11, minute: 10))!
+        var shot = alarm(hour: 11, minute: 10, group: nil, label: "Shot", days: [], soundID: "chime", snoozeEnabled: false, snoozeMinutes: 5)
+        shot.schedule = .oneShot(fireAt: shotDay)
+        shot.firesOnceAt = shotDay
+
+        let patch = BulkAlarmEdit.patch(
+            from: seed,
+            hour: 7,
+            minute: 0,
+            repeatDays: Set(seed.schedule.repeatDays),
+            soundID: seed.soundID,
+            snoozeEnabled: seed.snoozeEnabled,
+            snoozeMinutes: seed.snoozeMinutes,
+            label: seed.label,
+            applyLabel: false
+        )
+        XCTAssertEqual(patch.hour, 7)
+        XCTAssertEqual(patch.minute, 0)
+        XCTAssertNil(patch.repeatDays)
+        XCTAssertNil(patch.soundID)
+        XCTAssertNil(patch.snoozeEnabled)
+        XCTAssertNil(patch.snoozeMinutes)
+
+        var library = AlarmLibrary()
+        library.upsert(seed)
+        library.upsert(weekend)
+        library.upsert(dated)
+        library.upsert(shot)
+        library.apply(patch, to: [seed.id, weekend.id, dated.id, shot.id], now: now, calendar: calendar)
+
+        let updatedSeed = library.alarm(seed.id)
+        XCTAssertEqual(updatedSeed?.schedule, .wallClock(hour: 7, minute: 0, repeatDays: [.monday, .tuesday, .wednesday, .thursday, .friday]))
+        XCTAssertEqual(updatedSeed?.soundID, "classic")
+        XCTAssertEqual(updatedSeed?.snoozeEnabled, true)
+        XCTAssertEqual(updatedSeed?.snoozeMinutes, 9)
+        XCTAssertEqual(updatedSeed?.label, "Seed")
+        XCTAssertNil(updatedSeed?.firesOnceAt)
+
+        let updatedWeekend = library.alarm(weekend.id)
+        XCTAssertEqual(updatedWeekend?.schedule, .wallClock(hour: 7, minute: 0, repeatDays: [.saturday, .sunday]))
+        XCTAssertEqual(updatedWeekend?.soundID, "pulse")
+        XCTAssertEqual(updatedWeekend?.snoozeEnabled, false)
+        XCTAssertEqual(updatedWeekend?.snoozeMinutes, 3)
+        XCTAssertEqual(updatedWeekend?.label, "Weekend")
+        XCTAssertNil(updatedWeekend?.firesOnceAt)
+
+        let updatedDated = library.alarm(dated.id)
+        XCTAssertEqual(updatedDated?.schedule, .wallClock(hour: 7, minute: 0, repeatDays: []))
+        XCTAssertEqual(
+            updatedDated?.firesOnceAt,
+            AlarmFireMoment.combining(day: datedDay, hour: 7, minute: 0, calendar: calendar)
+        )
+        XCTAssertEqual(updatedDated?.soundID, "rise")
+        XCTAssertEqual(updatedDated?.snoozeEnabled, true)
+        XCTAssertEqual(updatedDated?.snoozeMinutes, 8)
+        XCTAssertEqual(updatedDated?.label, "Dated")
+
+        let updatedShot = library.alarm(shot.id)
+        XCTAssertEqual(
+            updatedShot?.schedule,
+            .oneShot(fireAt: AlarmFireMoment.combining(day: shotDay, hour: 7, minute: 0, calendar: calendar))
+        )
+        XCTAssertEqual(
+            updatedShot?.firesOnceAt,
+            AlarmFireMoment.combining(day: shotDay, hour: 7, minute: 0, calendar: calendar)
+        )
+        XCTAssertEqual(updatedShot?.soundID, "chime")
+        XCTAssertEqual(updatedShot?.label, "Shot")
+    }
+
+    func testBulkRepeatChangeLeavesTimeSnoozeSoundAndLabel() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let seed = alarm(hour: 6, minute: 0, group: nil, label: "Seed", days: [.monday], soundID: "classic")
+        let late = alarm(
+            hour: 22,
+            minute: 15,
+            group: nil,
+            label: "Late",
+            days: [.saturday, .sunday],
+            soundID: "pulse",
+            snoozeEnabled: false,
+            snoozeMinutes: 3
+        )
+        let datedDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 5, minute: 40))!
+        let dated = alarm(
+            hour: 5,
+            minute: 40,
+            group: nil,
+            label: "Once",
+            days: [],
+            soundID: "rise",
+            snoozeEnabled: true,
+            snoozeMinutes: 6,
+            firesOnceAt: datedDay
+        )
+        let weekdays: Set<Weekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
+        let patch = BulkAlarmEdit.patch(
+            from: seed,
+            hour: seed.schedule.hour,
+            minute: seed.schedule.minute,
+            repeatDays: weekdays,
+            soundID: seed.soundID,
+            snoozeEnabled: seed.snoozeEnabled,
+            snoozeMinutes: seed.snoozeMinutes,
+            label: seed.label,
+            applyLabel: false
+        )
+        XCTAssertNil(patch.hour)
+        XCTAssertNil(patch.minute)
+        XCTAssertEqual(patch.repeatDays, weekdays)
+        XCTAssertNil(patch.soundID)
+
+        var library = AlarmLibrary()
+        library.upsert(late)
+        library.upsert(dated)
+        library.apply(patch, to: [late.id, dated.id], now: now, calendar: calendar)
+
+        let updatedLate = library.alarm(late.id)
+        XCTAssertEqual(updatedLate?.schedule, .wallClock(hour: 22, minute: 15, repeatDays: [.monday, .tuesday, .wednesday, .thursday, .friday]))
+        XCTAssertNil(updatedLate?.firesOnceAt)
+        XCTAssertEqual(updatedLate?.soundID, "pulse")
+        XCTAssertEqual(updatedLate?.snoozeEnabled, false)
+        XCTAssertEqual(updatedLate?.snoozeMinutes, 3)
+        XCTAssertEqual(updatedLate?.label, "Late")
+
+        let updatedDated = library.alarm(dated.id)
+        XCTAssertEqual(updatedDated?.schedule, .wallClock(hour: 5, minute: 40, repeatDays: [.monday, .tuesday, .wednesday, .thursday, .friday]))
+        XCTAssertNil(updatedDated?.firesOnceAt)
+        XCTAssertEqual(updatedDated?.soundID, "rise")
+        XCTAssertEqual(updatedDated?.snoozeMinutes, 6)
+        XCTAssertEqual(updatedDated?.label, "Once")
+    }
+
+    func testBulkRepeatClearedKeepsAFutureDateAndItsClock() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18, minute: 0))!
+        let seed = alarm(hour: 6, minute: 0, group: nil, label: "Seed", days: [.monday])
+        let evening = alarm(
+            hour: 18,
+            minute: 0,
+            group: nil,
+            label: "Evening",
+            days: [.monday, .tuesday, .wednesday, .thursday, .friday],
+            soundID: "bell",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            firesOnceAt: day
+        )
+        let patch = BulkAlarmEdit.patch(
+            from: seed,
+            hour: 6,
+            minute: 0,
+            repeatDays: [],
+            soundID: seed.soundID,
+            snoozeEnabled: seed.snoozeEnabled,
+            snoozeMinutes: seed.snoozeMinutes,
+            label: seed.label,
+            applyLabel: false
+        )
+        let updated = BulkAlarmEdit.applying(patch, to: evening, now: now, calendar: calendar)
+        XCTAssertEqual(updated.schedule, .wallClock(hour: 18, minute: 0, repeatDays: []))
+        XCTAssertEqual(updated.firesOnceAt, day)
+        XCTAssertEqual(updated.soundID, "bell")
+        XCTAssertEqual(updated.label, "Evening")
+    }
+
+    func testBulkSnoozeSwitchLeavesTheLengthAndSchedule() {
+        let on = alarm(hour: 6, minute: 30, group: nil, label: "On", days: [.monday], soundID: "classic", snoozeEnabled: true, snoozeMinutes: 9)
+        let off = alarm(hour: 21, minute: 10, group: nil, label: "Off", days: [.friday], soundID: "pulse", snoozeEnabled: false, snoozeMinutes: 4)
+        let patch = BulkAlarmEdit.patch(
+            from: on,
+            hour: on.schedule.hour,
+            minute: on.schedule.minute,
+            repeatDays: Set(on.schedule.repeatDays),
+            soundID: on.soundID,
+            snoozeEnabled: false,
+            snoozeMinutes: on.snoozeMinutes,
+            label: on.label,
+            applyLabel: false
+        )
+        XCTAssertNil(patch.hour)
+        XCTAssertNil(patch.snoozeMinutes)
+        XCTAssertEqual(patch.snoozeEnabled, false)
+
+        var library = AlarmLibrary()
+        library.upsert(on)
+        library.upsert(off)
+        library.apply(patch, to: [on.id, off.id])
+
+        XCTAssertEqual(library.alarm(on.id)?.snoozeEnabled, false)
+        XCTAssertEqual(library.alarm(on.id)?.snoozeMinutes, 9)
+        XCTAssertEqual(library.alarm(on.id)?.schedule, on.schedule)
+        XCTAssertEqual(library.alarm(on.id)?.soundID, "classic")
+        XCTAssertEqual(library.alarm(off.id)?.snoozeEnabled, false)
+        XCTAssertEqual(library.alarm(off.id)?.snoozeMinutes, 4)
+        XCTAssertEqual(library.alarm(off.id)?.schedule.hour, 21)
+        XCTAssertEqual(library.alarm(off.id)?.schedule.minute, 10)
+        XCTAssertEqual(library.alarm(off.id)?.label, "Off")
+    }
+
+    func testBulkSnoozeLengthLeavesTheSwitchAndSchedule() {
+        let on = alarm(hour: 6, minute: 30, group: nil, label: "On", days: [.monday], soundID: "classic", snoozeEnabled: true, snoozeMinutes: 9)
+        let off = alarm(hour: 21, minute: 10, group: nil, label: "Off", days: [.friday], soundID: "pulse", snoozeEnabled: false, snoozeMinutes: 4)
+        let patch = BulkAlarmEdit.patch(
+            from: on,
+            hour: on.schedule.hour,
+            minute: on.schedule.minute,
+            repeatDays: Set(on.schedule.repeatDays),
+            soundID: on.soundID,
+            snoozeEnabled: on.snoozeEnabled,
+            snoozeMinutes: 40,
+            label: on.label,
+            applyLabel: false
+        )
+        XCTAssertNil(patch.snoozeEnabled)
+        XCTAssertEqual(patch.snoozeMinutes, 40)
+        XCTAssertNil(patch.hour)
+        XCTAssertNil(patch.soundID)
+
+        var library = AlarmLibrary()
+        library.upsert(on)
+        library.upsert(off)
+        library.apply(patch, to: [on.id, off.id])
+        XCTAssertEqual(library.alarm(on.id)?.snoozeEnabled, true)
+        XCTAssertEqual(library.alarm(on.id)?.snoozeMinutes, 30)
+        XCTAssertEqual(library.alarm(on.id)?.schedule, on.schedule)
+        XCTAssertEqual(library.alarm(on.id)?.label, "On")
+        XCTAssertEqual(library.alarm(off.id)?.snoozeEnabled, false)
+        XCTAssertEqual(library.alarm(off.id)?.snoozeMinutes, 30)
+        XCTAssertEqual(library.alarm(off.id)?.schedule.hour, 21)
+        XCTAssertEqual(library.alarm(off.id)?.soundID, "pulse")
+
+        let shortened = BulkAlarmEdit.applying(BulkAlarmPatch(snoozeMinutes: 0), to: on)
+        XCTAssertEqual(shortened.snoozeMinutes, 1)
+        XCTAssertEqual(shortened.snoozeEnabled, true)
+        XCTAssertEqual(shortened.schedule, on.schedule)
+    }
+
+    func testBulkLabelChangeLeavesEveryOtherSetting() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 7, minute: 45))!
+        let first = alarm(
+            hour: 7,
+            minute: 45,
+            group: nil,
+            label: "First",
+            days: [.monday],
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            firesOnceAt: day
+        )
+        let second = alarm(
+            hour: 18,
+            minute: 5,
+            group: nil,
+            label: "Second",
+            days: [.sunday],
+            soundID: "bell",
+            snoozeEnabled: false,
+            snoozeMinutes: 2
+        )
+        let patch = BulkAlarmEdit.patch(
+            from: first,
+            hour: first.schedule.hour,
+            minute: first.schedule.minute,
+            repeatDays: Set(first.schedule.repeatDays),
+            soundID: first.soundID,
+            snoozeEnabled: first.snoozeEnabled,
+            snoozeMinutes: first.snoozeMinutes,
+            label: "  Shift  ",
+            applyLabel: true
+        )
+        var library = AlarmLibrary()
+        library.upsert(first)
+        library.upsert(second)
+        library.apply(patch, to: [first.id, second.id], now: now, calendar: calendar)
+        XCTAssertEqual(library.alarm(first.id)?.label, "Shift")
+        XCTAssertEqual(library.alarm(first.id)?.schedule, first.schedule)
+        XCTAssertEqual(library.alarm(first.id)?.firesOnceAt, day)
+        XCTAssertEqual(library.alarm(first.id)?.soundID, "classic")
+        XCTAssertEqual(library.alarm(first.id)?.snoozeMinutes, 9)
+        XCTAssertEqual(library.alarm(second.id)?.label, "Shift")
+        XCTAssertEqual(library.alarm(second.id)?.schedule.hour, 18)
+        XCTAssertEqual(library.alarm(second.id)?.schedule.minute, 5)
+        XCTAssertEqual(library.alarm(second.id)?.schedule.repeatDays, [.sunday])
+        XCTAssertEqual(library.alarm(second.id)?.soundID, "bell")
+        XCTAssertEqual(library.alarm(second.id)?.snoozeEnabled, false)
+
+        let leftAlone = BulkAlarmEdit.applying(
+            BulkAlarmEdit.patch(
+                from: first,
+                hour: first.schedule.hour,
+                minute: first.schedule.minute,
+                repeatDays: Set(first.schedule.repeatDays),
+                soundID: first.soundID,
+                snoozeEnabled: first.snoozeEnabled,
+                snoozeMinutes: first.snoozeMinutes,
+                label: "Nope",
+                applyLabel: false
+            ),
+            to: second,
+            now: now,
+            calendar: calendar
+        )
+        XCTAssertEqual(leftAlone, second)
+    }
+
+    func testUnchangedBulkEditCopiesNothingFromTheSeed() {
+        let calendar = gmtCalendar()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = calendar.date(from: DateComponents(year: 2026, month: 12, day: 18, hour: 19, minute: 30))!
+        let seed = alarm(
+            hour: 19,
+            minute: 30,
+            group: nil,
+            label: "Alarm",
+            days: [.monday, .tuesday, .wednesday, .thursday, .friday],
+            soundID: "classic"
+        )
+        var other = alarm(
+            hour: 6,
+            minute: 45,
+            group: nil,
+            label: "Work",
+            days: [.saturday],
+            soundID: "bell",
+            snoozeEnabled: false,
+            snoozeMinutes: 5,
+            firesOnceAt: day
+        )
+        other.schedule = .oneShot(fireAt: day)
+        let patch = BulkAlarmEdit.patch(
+            from: seed,
+            hour: 19,
+            minute: 30,
+            repeatDays: Set(seed.schedule.repeatDays),
+            soundID: seed.soundID,
+            snoozeEnabled: seed.snoozeEnabled,
+            snoozeMinutes: seed.snoozeMinutes,
+            label: seed.label,
+            applyLabel: false
+        )
+        XCTAssertNil(patch.hour)
+        XCTAssertNil(patch.minute)
+        XCTAssertNil(patch.repeatDays)
+        XCTAssertNil(patch.soundID)
+        XCTAssertNil(patch.snoozeEnabled)
+        XCTAssertNil(patch.snoozeMinutes)
+        let updated = BulkAlarmEdit.applying(patch, to: other, now: now, calendar: calendar)
+        XCTAssertEqual(updated, other)
     }
 
     func testOwnAlarmsAndSoundsCanBeRenamedAndDeleted() {
@@ -3691,20 +4191,38 @@ final class EditingUXTests: XCTestCase {
         )
     }
 
-    private func alarm(hour: Int, group: UUID?, label: String, origin: AlarmOrigin = .local) -> Alarm {
+    private func alarm(
+        hour: Int,
+        minute: Int = 0,
+        group: UUID?,
+        label: String,
+        days: [Weekday] = [.monday],
+        soundID: String = "classic",
+        snoozeEnabled: Bool = true,
+        snoozeMinutes: Int = 9,
+        firesOnceAt: Date? = nil,
+        origin: AlarmOrigin = .local
+    ) -> Alarm {
         Alarm(
             id: UUID(),
-            schedule: .wallClock(hour: hour, minute: 0, repeatDays: [.monday]),
+            schedule: .wallClock(hour: hour, minute: minute, repeatDays: days),
             label: label,
-            soundID: "classic",
-            snoozeEnabled: true,
-            snoozeMinutes: 9,
+            soundID: soundID,
+            snoozeEnabled: snoozeEnabled,
+            snoozeMinutes: snoozeMinutes,
             isEnabled: true,
             groupID: group,
             songLink: nil,
+            firesOnceAt: firesOnceAt,
             origin: origin,
             resumeWhenGroupEnables: nil
         )
+    }
+
+    private func gmtCalendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
     }
 }
 

@@ -67,7 +67,7 @@
 "alarms.changeSoundCount" = "Zmień dzwonek (%lld)";
 "alarms.changeSelectionCount" = "Zmień alarm (%lld)";
 "alarms.bulk.title" = "Zmień zaznaczone";
-"alarms.bulk.help" = "Godzina, powtarzanie, dzwonek i drzemka trafiają do wszystkich zaznaczonych alarmów.";
+"alarms.bulk.help" = "Pokazane wartości są z jednego zaznaczonego alarmu. Zapisywane jest tylko to, co zmienisz. Reszta zostaje przy każdym alarmie bez zmian.";
 "alarms.bulk.applyLabel" = "Zmień też etykietę";
 "alarm.rename" = "Zmień nazwę";
 "groups.more" = "Więcej";
