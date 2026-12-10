@@ -60,14 +60,13 @@ struct AlarmHistorySection: View {
                     .accessibilityIdentifier("alarm-history-\(version.id.uuidString)")
                 }
             }
+            SettingsHelpDisclosure(
+                text: LocalizedStringKey(model.usesCloudKit ? "alarmHistory.footer" : "alarmHistory.footer.local"),
+                identifier: "alarm-history-help",
+                topic: "alarmHistory.title"
+            )
         } header: {
             Text("alarmHistory.title")
-        } footer: {
-            if model.usesCloudKit {
-                Text("alarmHistory.footer")
-            } else {
-                Text("alarmHistory.footer.local")
-            }
         }
         .accessibilityIdentifier("alarm-history-section")
         .alert("alarmHistory.confirm.title", isPresented: confirmPresented, presenting: pendingVersion) { version in
