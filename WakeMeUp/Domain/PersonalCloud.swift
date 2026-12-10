@@ -294,6 +294,13 @@ enum PersonalCloudRecord {
     static let field = "grantJSON"
 }
 
+enum AlarmHistoryRecord {
+    /// Earlier copies of this phone's own alarms. A second private `WMRoot` record, same `grantJSON` field, so saving the personal library cannot erase them and Production needs no new field. The name does not start with `grant-`, so this is not a share.
+    static let type = PersonalCloudRecord.type
+    static let name = "personal-alarm-history"
+    static let field = PersonalCloudRecord.field
+}
+
 enum PersonalCloudAvailability {
     static func shouldBlockForRestore(snapshot: LibrarySnapshot, demo: Bool) -> Bool {
         guard !demo else { return false }

@@ -108,6 +108,7 @@ final class AppModel {
     private var started = false
     private var applyingCloud = false
     private var personalRevisions = PersonalRevisions.load(from: .standard)
+    private(set) var alarmHistory = AlarmHistoryLog.load(from: .standard)
     private var personalPush: Task<Void, Never>?
     private var refreshing = false
     /// A refresh that starts while one is already running must not be dropped.
@@ -725,6 +726,20 @@ final class AppModel {
     func applyBulk(_ patch: BulkAlarmPatch, to alarmIDs: Set<UUID>) {
         guard !alarmIDs.isEmpty else { return }
         update { $0.library.apply(patch, to: alarmIDs) }
+        Task { await reschedule(requestAccess: true) }
+    }
+
+    /// Puts back the saved time, repeat days, date, on/off, sound, name, and group. Newer alarms stay.
+    func restoreAlarmHistory(id: UUID) {
+        guard let version = alarmHistory.versions.first(where: { $0.id == id }) else { return }
+        update { snapshot in
+            snapshot.library.alarms = AlarmHistoryRestore.plan(
+                version: version,
+                alarms: snapshot.library.alarms,
+                groups: snapshot.library.groups,
+                calendar: .current
+            ).alarms
+        }
         Task { await reschedule(requestAccess: true) }
     }
 
@@ -2820,14 +2835,33 @@ final class AppModel {
         let previous = snapshot
         var copy = snapshot
         body(&copy)
+        let now = Date()
+        if !suppressPermissionBanner {
+            recordAlarmHistory(previous: previous.library.alarms, next: copy.library.alarms, at: now)
+        }
         snapshot = copy
         if !suppressPermissionBanner {
             store.save(copy)
         }
         guard !applyingCloud, !suppressPermissionBanner else { return }
-        personalRevisions.note(previous: previous, next: copy, now: .now)
+        personalRevisions.note(previous: previous, next: copy, now: now)
         personalRevisions.save(to: .standard)
         schedulePersonalPush()
+    }
+
+    /// Saves the own alarms from before this change, including when iCloud merge is about to replace them.
+    /// The copy is written before the new library, so a crash cannot leave only the new times.
+    private func recordAlarmHistory(previous: [Alarm], next: [Alarm], at now: Date) {
+        let updated = AlarmHistoryLog.recording(
+            previous: previous,
+            next: next,
+            into: alarmHistory,
+            at: now,
+            calendar: .current
+        )
+        guard updated != alarmHistory else { return }
+        alarmHistory = updated
+        alarmHistory.save(to: .standard)
     }
 
     func notePersonalSettingsChanged() {
@@ -2859,6 +2893,7 @@ final class AppModel {
             recoverOrphanRingtones()
             settleDefaultSound(backupKnown: true)
             iCloudNotice = nil
+            await syncAlarmHistory(cloudKit: cloudKit)
         } catch {
             recoverOrphanRingtones()
             settleDefaultSound(backupKnown: false)
@@ -2922,6 +2957,36 @@ final class AppModel {
         personalRevisions = PersonalRevisions(document: document)
         personalRevisions.save(to: .standard)
         Task { await reschedule(requestAccess: false) }
+    }
+
+    /// Uploads earlier alarm copies on their own record. A failure here does not change the personal-library sync.
+    private func syncAlarmHistory(cloudKit: CloudKitSharingClient) async {
+        do {
+            let remoteJSON = try await cloudKit.fetchAlarmHistoryJSON()
+            try await mergeAlarmHistory(remoteJSON: remoteJSON, cloudKit: cloudKit, allowRetry: true)
+        } catch {
+            AlarmScheduleLog.append("alarm history sync failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func mergeAlarmHistory(remoteJSON: String?, cloudKit: CloudKitSharingClient, allowRetry: Bool) async throws {
+        guard let merged = AlarmHistoryLog.merging(
+            local: alarmHistory,
+            remoteJSON: remoteJSON,
+            now: .now,
+            calendar: .current
+        ) else {
+            return
+        }
+        alarmHistory = merged
+        alarmHistory.save(to: .standard)
+        guard !merged.versions.isEmpty || remoteJSON != nil else { return }
+        guard let mergedJSON = AlarmHistoryLog.json(merged), mergedJSON != remoteJSON else { return }
+        do {
+            try await cloudKit.saveAlarmHistoryJSON(mergedJSON)
+        } catch let conflict as AlarmHistoryConflict where allowRetry {
+            try await mergeAlarmHistory(remoteJSON: conflict.serverJSON, cloudKit: cloudKit, allowRetry: false)
+        }
     }
 
     private func updateInvite() -> ShareGrant {
