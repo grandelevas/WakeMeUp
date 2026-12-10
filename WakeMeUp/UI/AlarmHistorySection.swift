@@ -1,72 +1,61 @@
 import SwiftUI
 
+/// Earlier alarm copies. The title row starts collapsed and opens the whole section.
 struct AlarmHistorySection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingVersionID: UUID?
+    @State private var expanded = false
 
     var body: some View {
         Section {
-            Button {
-                model.saveManualAlarmHistory()
-            } label: {
-                Group {
-                    if model.alarmHistory.manualCopy == nil {
-                        Text("alarmHistory.manual.save")
-                    } else {
-                        Text("alarmHistory.manual.update")
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    toggle()
+                } label: {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text("alarmHistory.title")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .contentTransition(.symbolEffect(.replace))
+                            .accessibilityHidden(true)
                     }
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .accessibilityIdentifier("alarm-history-disclosure")
+                .accessibilityLabel(Text("alarmHistory.title"))
+                .accessibilityValue(expanded ? Text("settings.help.expanded") : Text("settings.help.collapsed"))
             }
-            .accessibilityIdentifier("alarm-history-manual-save")
-            if model.alarmHistory.versions.isEmpty {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
+
+            if expanded {
+                manualSaveButton
+            }
+            if expanded, model.alarmHistory.versions.isEmpty {
                 Text("alarmHistory.empty")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            } else {
+            }
+            if expanded, !model.alarmHistory.versions.isEmpty {
                 ForEach(listedVersions) { version in
-                    Button {
-                        pendingVersionID = version.id
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                if version.manual {
-                                    Text("alarmHistory.manual.mark")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Text(manualWhen(version))
-                                        .foregroundStyle(.primary)
-                                } else {
-                                    Text(version.capturedAt.formatted(date: .abbreviated, time: .shortened))
-                                        .foregroundStyle(.primary)
-                                }
-                                Text(times(of: version))
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                Text(String(format: String(localized: "alarmHistory.count"), version.alarms.count))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                if version.beforeMassChange {
-                                    Text("alarmHistory.beforeMany")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer(minLength: 8)
-                            Text("alarmHistory.restore")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                    }
-                    .accessibilityIdentifier("alarm-history-\(version.id.uuidString)")
+                    copyRow(version)
                 }
             }
-            SettingsHelpDisclosure(
-                text: LocalizedStringKey(model.usesCloudKit ? "alarmHistory.footer" : "alarmHistory.footer.local"),
-                identifier: "alarm-history-help",
-                topic: "alarmHistory.title"
-            )
-        } header: {
-            Text("alarmHistory.title")
+            if expanded {
+                SettingsHelpDisclosure(
+                    text: LocalizedStringKey(model.usesCloudKit ? "alarmHistory.footer" : "alarmHistory.footer.local"),
+                    identifier: "alarm-history-help",
+                    topic: "alarmHistory.title"
+                )
+            }
         }
         .accessibilityIdentifier("alarm-history-section")
         .alert("alarmHistory.confirm.title", isPresented: confirmPresented, presenting: pendingVersion) { version in
@@ -76,6 +65,68 @@ struct AlarmHistorySection: View {
             Button("alarm.cancel", role: .cancel) {}
         } message: { version in
             Text(confirmation(for: version))
+        }
+    }
+
+    private var manualSaveButton: some View {
+        Button {
+            model.saveManualAlarmHistory()
+        } label: {
+            Group {
+                if model.alarmHistory.manualCopy == nil {
+                    Text("alarmHistory.manual.save")
+                } else {
+                    Text("alarmHistory.manual.update")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityIdentifier("alarm-history-manual-save")
+    }
+
+    private func copyRow(_ version: AlarmHistoryVersion) -> some View {
+        Button {
+            pendingVersionID = version.id
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if version.manual {
+                        Text("alarmHistory.manual.mark")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text(manualWhen(version))
+                            .foregroundStyle(.primary)
+                    } else {
+                        Text(version.capturedAt.formatted(date: .abbreviated, time: .shortened))
+                            .foregroundStyle(.primary)
+                    }
+                    Text(times(of: version))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(String(format: String(localized: "alarmHistory.count"), version.alarms.count))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if version.beforeMassChange {
+                        Text("alarmHistory.beforeMany")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text("alarmHistory.restore")
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        .accessibilityIdentifier("alarm-history-\(version.id.uuidString)")
+    }
+
+    private func toggle() {
+        if reduceMotion {
+            expanded.toggle()
+        } else {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                expanded.toggle()
+            }
         }
     }
 

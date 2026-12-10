@@ -17,7 +17,6 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            AlarmHistorySection()
             Section {
                 Text("settings.tagline")
                     .font(.title3.weight(.semibold))
@@ -130,6 +129,7 @@ struct SettingsView: View {
                     topic: "settings.privacy"
                 )
             }
+            AlarmHistorySection()
         }
         .navigationTitle("settings.title")
         .accessibilityIdentifier("settings-screen")
