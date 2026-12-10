@@ -1268,6 +1268,55 @@ final class CloudKitSharingClient {
         }
     }
 
+    func fetchAlarmHistoryJSON() async throws -> String? {
+        try await fetchPrivateJSON(recordName: AlarmHistoryRecord.name)
+    }
+
+    func saveAlarmHistoryJSON(_ json: String) async throws {
+        do {
+            try await savePrivateJSON(json, recordName: AlarmHistoryRecord.name)
+        } catch {
+            guard ExistingRecordSave.isConflict(error),
+                  let server = ExistingRecordSave.serverRecord(in: error),
+                  let serverJSON = server[AlarmHistoryRecord.field] as? String else {
+                throw error
+            }
+            throw AlarmHistoryConflict(serverJSON: serverJSON)
+        }
+    }
+
+    private func fetchPrivateJSON(recordName: String) async throws -> String? {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let recordID = CKRecord.ID(recordName: recordName, zoneID: zoneID)
+        do {
+            let record = try await container.privateCloudDatabase.record(for: recordID)
+            return record[PersonalCloudRecord.field] as? String
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) { return nil }
+            throw error
+        }
+    }
+
+    private func savePrivateJSON(_ json: String, recordName: String) async throws {
+        try await requireAccount()
+        let zoneID = try await ensurePrivateZone()
+        let recordID = CKRecord.ID(recordName: recordName, zoneID: zoneID)
+        let existing: CKRecord?
+        do {
+            existing = try await container.privateCloudDatabase.record(for: recordID)
+        } catch {
+            if CloudKitZoneFailure.isMissingRecord(error) {
+                existing = nil
+            } else {
+                throw error
+            }
+        }
+        let record = existing ?? CKRecord(recordType: PersonalCloudRecord.type, recordID: recordID)
+        record[PersonalCloudRecord.field] = json as NSString
+        try await commit(record, in: container.privateCloudDatabase)
+    }
+
     /// Stores one ringtone file on the private personal-library record's zone.
     /// Uses the existing `WMVoice` / `Audio` asset. No new CloudKit field.
     func savePersonalSound(file: URL, recordName: String) async throws {
@@ -1298,6 +1347,10 @@ final class CloudKitSharingClient {
 }
 
 struct PersonalCloudConflict: Error {
+    var serverJSON: String
+}
+
+struct AlarmHistoryConflict: Error {
     var serverJSON: String
 }
 

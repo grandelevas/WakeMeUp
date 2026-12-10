@@ -398,6 +398,15 @@
 "settings.version" = "Version";
 "settings.allow" = "Allow alarms";
 "settings.banner" = "Alarms will not ring until you allow Wakito to schedule them.";
+"alarmHistory.title" = "Earlier copies of your alarms";
+"alarmHistory.empty" = "No earlier copies yet. One is saved the next time your alarms change.";
+"alarmHistory.footer" = "A copy is saved when your alarms change and kept in iCloud, so it is still there after you reinstall the app. Copies from about the last two weeks are kept. A copy taken just before several alarms changed at once is kept for three weeks, and the newest copy is always kept. Nothing is restored until you tap a copy and confirm.";
+"alarmHistory.footer.local" = "A copy is saved on this iPhone when your alarms change. With iCloud, copies stay after you reinstall the app. Nothing is restored until you tap a copy and confirm.";
+"alarmHistory.count" = "Alarms: %d";
+"alarmHistory.beforeMany" = "Saved just before several alarms changed";
+"alarmHistory.restore" = "Restore";
+"alarmHistory.confirm.title" = "Restore this copy?";
+"alarmHistory.confirm.body" = "This puts back the time, repeat days, date, on or off, sound, name, and group for %1$d alarms. Alarms added later: %2$d. They stay and are not deleted. Alarms from this copy that were removed: %3$d. They are not added back. Alarms from other people stay as they are.";
 
 "demo.morning" = "Morning";
 "demo.work" = "Work";

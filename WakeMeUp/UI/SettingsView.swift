@@ -17,6 +17,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            AlarmHistorySection()
             Section {
                 Text("settings.tagline")
                     .font(.title3.weight(.semibold))
