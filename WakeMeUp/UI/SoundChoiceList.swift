@@ -7,6 +7,8 @@ struct SoundChoiceList: View {
     var showsImport: Bool = false
     var title: LocalizedStringKey = "alarm.sound"
     var footer: LocalizedStringKey? = nil
+    var footerIdentifier: String = "sound-choice-help"
+    var footerTopic: String = "alarm.sound"
     var onImport: () -> Void = {}
     @State private var renaming: CustomSound?
     @State private var renameText = ""
@@ -38,9 +40,11 @@ struct SoundChoiceList: View {
                 }
             }
             if let footer {
-                Text(footer)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: footer,
+                    identifier: footerIdentifier,
+                    topic: footerTopic
+                )
             }
         }
         .alert("sound.rename", isPresented: renamePresented) {

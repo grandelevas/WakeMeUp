@@ -41,9 +41,11 @@ struct SettingsView: View {
                 )) {
                     Text("settings.speakTime")
                 }
-                Text("settings.speakTime.help")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: "settings.speakTime.help",
+                    identifier: "settings-speak-time-help",
+                    topic: "settings.speakTime"
+                )
             }
             Section("settings.defaultSnooze") {
                 Stepper(
@@ -55,9 +57,11 @@ struct SettingsView: View {
                 ) {
                     Text(String(format: String(localized: "alarm.snooze.minutes"), model.defaultSnoozeMinutes))
                 }
-                Text("settings.defaultSnooze.help")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: "settings.defaultSnooze.help",
+                    identifier: "settings-default-snooze-help",
+                    topic: "settings.defaultSnooze"
+                )
             }
             SoundChoiceList(
                 soundID: Binding(
@@ -66,7 +70,9 @@ struct SettingsView: View {
                 ),
                 preview: alarmSoundPreview,
                 title: "settings.defaultSound",
-                footer: "settings.defaultSound.help"
+                footer: "settings.defaultSound.help",
+                footerIdentifier: "settings-default-sound-help",
+                footerTopic: "settings.defaultSound"
             )
             SoundChoiceList(
                 soundID: Binding(
@@ -101,22 +107,28 @@ struct SettingsView: View {
                     "settings.notifications",
                     value: model.notificationAllowed ? String(localized: "settings.alarmAccess.authorized") : String(localized: "settings.alarmAccess.denied")
                 )
-                Text("settings.notifications.help")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: "settings.notifications.help",
+                    identifier: "settings-notifications-help",
+                    topic: "settings.notifications"
+                )
             }
             Section("settings.backend") {
                 Text(model.usesCloudKit ? "settings.backend.cloudkit" : "settings.backend.preview")
             }
             Section("settings.about") {
-                Text("settings.about.body")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: "settings.about.body",
+                    identifier: "settings-about-help",
+                    topic: "settings.about"
+                )
             }
             Section("settings.privacy") {
-                Text("settings.privacy.body")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                SettingsHelpDisclosure(
+                    text: "settings.privacy.body",
+                    identifier: "settings-privacy-help",
+                    topic: "settings.privacy"
+                )
             }
         }
         .navigationTitle("settings.title")

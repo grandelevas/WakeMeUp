@@ -398,6 +398,12 @@
 "settings.version" = "Version";
 "settings.allow" = "Allow alarms";
 "settings.banner" = "Alarms will not ring until you allow Wakito to schedule them.";
+"settings.help.show" = "Show description";
+"settings.help.hide" = "Hide description";
+"settings.help.show.topic" = "Show description: %@";
+"settings.help.hide.topic" = "Hide description: %@";
+"settings.help.collapsed" = "Collapsed";
+"settings.help.expanded" = "Expanded";
 "alarmHistory.title" = "Earlier copies of your alarms";
 "alarmHistory.empty" = "No earlier copies yet. One is saved the next time your alarms change.";
 "alarmHistory.footer" = "A copy is saved when your alarms change and kept in iCloud, so it is still there after you reinstall the app. Copies from about the last two weeks are kept. A copy taken just before several alarms changed at once is kept for three weeks, and the newest copy is always kept. Nothing is restored until you tap a copy and confirm. Save alarm copies stores one copy of your alarms as they are now. Update alarm copies replaces only that copy. It stays in iCloud with the others and is not removed when older automatic copies are.";

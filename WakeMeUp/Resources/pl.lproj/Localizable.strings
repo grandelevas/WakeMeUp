@@ -398,6 +398,12 @@
 "settings.version" = "Wersja";
 "settings.allow" = "Pozwól na alarmy";
 "settings.banner" = "Alarmy nie zadzwonią, dopóki nie pozwolisz Wakito ich planować.";
+"settings.help.show" = "Pokaż opis";
+"settings.help.hide" = "Ukryj opis";
+"settings.help.show.topic" = "Pokaż opis: %@";
+"settings.help.hide.topic" = "Ukryj opis: %@";
+"settings.help.collapsed" = "Zwinięte";
+"settings.help.expanded" = "Rozwinięte";
 "alarmHistory.title" = "Wcześniejsze kopie alarmów";
 "alarmHistory.empty" = "Nie ma jeszcze wcześniejszych kopii. Pierwsza zapisze się, gdy alarmy się zmienią.";
 "alarmHistory.footer" = "Kopia zapisuje się, gdy alarmy się zmienią, i zostaje w iCloud, więc jest na miejscu po ponownym zainstalowaniu aplikacji. Zostają kopie z około dwóch ostatnich tygodni. Kopia sprzed jednoczesnej zmiany kilku alarmów zostaje przez trzy tygodnie, a najnowsza kopia zostaje zawsze. Nic nie jest przywracane, dopóki nie stukniesz kopii i nie potwierdzisz. „Zapisz kopie alarmów” zapisuje jedną kopię alarmów takich, jakie są teraz. „Uaktualnij kopie alarmów” zastępuje tylko tę kopię. Zostaje w iCloud razem z pozostałymi i nie znika, gdy starsze automatyczne kopie są usuwane.";
