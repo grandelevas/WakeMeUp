@@ -64,10 +64,17 @@ final class AppSearchTests: XCTestCase {
         XCTAssertTrue(AppSearch.results(query: "xyzzy", localize: Self.sample).isEmpty)
     }
 
-    func testImportOpensTheNewAlarmSoundField() {
+    func testImportOpensTheDefaultSoundImportInSettings() {
         let entry = AppSearchCatalog.entries.first { $0.id == "editor.import" }
         XCTAssertEqual(entry?.titleKey, "sound.import")
-        XCTAssertEqual(entry?.destination, .newAlarm(.sound))
+        XCTAssertEqual(entry?.placeKey, "settings.title")
+        XCTAssertEqual(entry?.destination, .settings(.section(.defaultSound)))
+        let ownRingtone = AppSearch.results(query: "add own ringtone", localize: { _ in [] })
+        XCTAssertEqual(ownRingtone.first?.id, "editor.import")
+        XCTAssertEqual(
+            AppSearch.results(query: "wlasny dzwonek", localize: { _ in [] }).first?.destination,
+            .settings(.section(.defaultSound))
+        )
     }
 
     func testEarlierCopiesOpenTheHistorySection() {

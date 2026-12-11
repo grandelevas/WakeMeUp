@@ -76,9 +76,34 @@ enum SoundChoicePreview {
     }
 }
 
+/// Import from Files on the Settings screen. The picker, trim sheet, and name field are the shared import.
+enum SettingsSoundImport {
+    /// Shown in Default alarm sound. The nap list reads the same library and does not repeat the button.
+    static let showsOnDefaultSound = true
+    static let showsOnNapSound = false
+
+    /// The ringtone joins the library. The default stays until the person picks the new one.
+    static func defaultSoundID(afterImporting _: String, currentDefault: String) -> String {
+        currentDefault
+    }
+}
+
 enum SoundLibraryEdit {
     static func isVoiceRecording(_ id: String) -> Bool {
         id.hasPrefix("voice-")
+    }
+
+    static func voiceRecordings(in sounds: [CustomSound]) -> [CustomSound] {
+        sounds.filter { isVoiceRecording($0.id) }
+    }
+
+    /// Files imported as ringtones. Every sound list reads this, separate from voice messages.
+    static func importedRingtones(in sounds: [CustomSound]) -> [CustomSound] {
+        sounds.filter { !isVoiceRecording($0.id) }
+    }
+
+    static func appended(_ sound: CustomSound, to sounds: [CustomSound]) -> [CustomSound] {
+        sounds + [sound]
     }
 
     static func renamed(_ sounds: [CustomSound], id: String, to name: String) -> [CustomSound]? {

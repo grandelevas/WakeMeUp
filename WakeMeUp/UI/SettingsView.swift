@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var napPreview = SoundPreviewPlayer()
     @State private var page: SettingsPage?
     @State private var appliedFocus = false
+    @State private var importingDefaultSound = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -76,10 +77,13 @@ struct SettingsView: View {
                     set: { model.setDefaultAlarmSoundID($0) }
                 ),
                 preview: alarmSoundPreview,
+                showsImport: SettingsSoundImport.showsOnDefaultSound,
                 title: "settings.defaultSound",
                 footer: "settings.defaultSound.help",
                 footerIdentifier: "settings-default-sound-help",
-                footerTopic: "settings.defaultSound"
+                footerTopic: "settings.defaultSound",
+                importAccessibilityIdentifier: "settings-import-sound",
+                onImport: { importingDefaultSound = true }
             )
             .id(SettingsSection.defaultSound)
             SoundChoiceList(
@@ -88,6 +92,7 @@ struct SettingsView: View {
                     set: { model.setNapSoundID($0) }
                 ),
                 preview: napPreview,
+                showsImport: SettingsSoundImport.showsOnNapSound,
                 title: "nap.sound"
             )
             .id(SettingsSection.napSound)
@@ -153,6 +158,14 @@ struct SettingsView: View {
             settingsPage(page)
         }
         .onAppear { reveal(proxy) }
+        .soundFileImporter(isPresented: $importingDefaultSound) { importedID in
+            let next = SettingsSoundImport.defaultSoundID(
+                afterImporting: importedID,
+                currentDefault: model.defaultAlarmSoundID
+            )
+            guard next != model.defaultAlarmSoundID else { return }
+            model.setDefaultAlarmSoundID(next)
+        }
         .onDisappear {
             alarmSoundPreview.stop()
             napPreview.stop()

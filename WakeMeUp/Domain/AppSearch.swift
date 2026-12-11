@@ -254,7 +254,7 @@ enum AppSearchCatalog {
         item("editor.voice", "search.alarmVoice", "editor.title.new", .newAlarm(.voice), keys: ["sharing.voice.title", "sound.voice", "onboarding.tip.voice.title"], words: ["nagranie", "mikrofon", "microphone", "voice"]),
         item("editor.video", "video.title", "editor.title.new", .newAlarm(.video), keys: ["video.record"], words: ["wideo", "film", "camera", "kamera"]),
         item("editor.sound", "alarm.sound", "editor.title.new", .newAlarm(.sound), keys: soundNames, words: ["dzwonek", "ringtone", "tone"]),
-        item("editor.import", "sound.import", "editor.title.new", .newAlarm(.sound), keys: ["sound.importTitle"], words: ["pliki", "files", "import", "mp3", "m4a"]),
+        item("editor.import", "sound.import", "settings.title", .settings(.section(.defaultSound)), keys: ["sound.importTitle", "sound.mine", "sound.custom"], words: ["pliki", "files", "import", "mp3", "m4a", "własny dzwonek", "add own ringtone", "own ringtone"]),
         item("editor.trim", "sound.trim", "editor.title.new", .newAlarm(.sound), keys: ["sound.trim.help"], words: ["przytnij", "trim", "30"]),
         item("editor.snooze", "alarm.snooze", "editor.title.new", .newAlarm(.snooze), words: ["drzemka alarmu", "snooze"]),
         item("editor.group", "alarm.group", "editor.title.new", .newAlarm(.group)),

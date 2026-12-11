@@ -5312,6 +5312,38 @@ final class RingtoneLibraryTests: XCTestCase {
     }
 }
 
+final class SettingsSoundImportTests: XCTestCase {
+    func testImportFromSettingsListsTheRingtoneAndKeepsTheDefault() {
+        let voice = CustomSound(id: "voice-1", displayName: "Wiadomość", filename: "voice-1.m4a")
+        let existing = CustomSound(id: "file-1", displayName: "Poranny", filename: "file-1.caf")
+        let imported = CustomSound(id: "file-2", displayName: "Budzik 1", filename: "file-2.caf")
+        let library = SoundLibraryEdit.appended(imported, to: [voice, existing])
+
+        XCTAssertTrue(SettingsSoundImport.showsOnDefaultSound)
+        XCTAssertFalse(SettingsSoundImport.showsOnNapSound)
+        XCTAssertEqual(library.map(\.id), ["voice-1", "file-1", "file-2"])
+        XCTAssertEqual(SoundLibraryEdit.voiceRecordings(in: library).map(\.id), ["voice-1"])
+        XCTAssertEqual(SoundLibraryEdit.importedRingtones(in: library).map(\.id), ["file-1", "file-2"])
+        XCTAssertEqual(
+            SettingsSoundImport.defaultSoundID(afterImporting: imported.id, currentDefault: SoundCatalog.defaultID),
+            SoundCatalog.defaultID
+        )
+        XCTAssertEqual(
+            SettingsSoundImport.defaultSoundID(afterImporting: imported.id, currentDefault: "bell"),
+            "bell"
+        )
+        XCTAssertEqual(
+            DefaultAlarmSound.resolved(imported.id, availableCustomIDs: Set(library.map(\.id))),
+            imported.id
+        )
+        XCTAssertEqual(SoundLibraryEdit.renamed(library, id: imported.id, to: "Rano")?.last?.displayName, "Rano")
+        XCTAssertEqual(
+            SoundLibraryEdit.removed(library, id: imported.id).map(\.id),
+            ["voice-1", "file-1"]
+        )
+    }
+}
+
 final class SentAlarmEditDeliveryTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
