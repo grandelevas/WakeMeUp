@@ -2,22 +2,28 @@ import SwiftUI
 
 struct NapView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @Environment(\.appAccent) private var appAccent
     @State private var guideExpanded = false
     @State private var factsExpanded = false
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 28) {
                     lengthPicker
                         .padding(.top, 24)
+                        .id(NapSearchAnchor.length.rawValue)
 
-                    if let fire = model.activeNapFireDate {
-                        running(until: fire)
-                    } else {
-                        startButton
+                    Group {
+                        if let fire = model.activeNapFireDate {
+                            running(until: fire)
+                        } else {
+                            startButton
+                        }
                     }
+                    .id(NapSearchAnchor.start.rawValue)
 
                     if let failure = model.scheduleFailure, !failure.isEmpty, model.activeNapFireDate == nil {
                         Text(failure)
@@ -37,8 +43,25 @@ struct NapView: View {
                     OpenSettingsLink()
                 }
             }
+            .appSearch(tab: .nap)
+            .onChange(of: router.napAnchor) { _, _ in consumeNapSearch(proxy) }
+            .onChange(of: model.selectedTab) { _, _ in consumeNapSearch(proxy) }
+            }
         }
         .accessibilityIdentifier("nap-screen")
+    }
+
+    private func consumeNapSearch(_ proxy: ScrollViewProxy) {
+        guard model.selectedTab == .nap, let anchor = router.napAnchor else { return }
+        router.napAnchor = nil
+        switch anchor {
+        case .guide: guideExpanded = true
+        case .facts: factsExpanded = true
+        case .length, .start: break
+        }
+        DispatchQueue.main.async {
+            proxy.scrollTo(anchor.rawValue, anchor: .top)
+        }
     }
 
     private var lengthPicker: some View {
@@ -131,7 +154,8 @@ struct NapView: View {
                     "nap.guide.alarm",
                     "nap.guide.after"
                 ],
-                isExpanded: $guideExpanded
+                isExpanded: $guideExpanded,
+                id: NapSearchAnchor.guide.rawValue
             )
             educationSection(
                 title: "nap.facts.title",
@@ -142,7 +166,8 @@ struct NapView: View {
                     "nap.facts.famous",
                     "nap.facts.rest"
                 ],
-                isExpanded: $factsExpanded
+                isExpanded: $factsExpanded,
+                id: NapSearchAnchor.facts.rawValue
             )
         }
     }
@@ -151,7 +176,8 @@ struct NapView: View {
         title: LocalizedStringKey,
         intro: LocalizedStringKey,
         items: [String],
-        isExpanded: Binding<Bool>
+        isExpanded: Binding<Bool>,
+        id: String
     ) -> some View {
         DisclosureGroup(isExpanded: isExpanded) {
             VStack(alignment: .leading, spacing: 10) {
@@ -178,5 +204,6 @@ struct NapView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .background(.bar, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .id(id)
     }
 }

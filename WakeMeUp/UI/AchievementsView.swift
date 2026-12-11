@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AchievementsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @Environment(\.appAccent) private var appAccent
     @State private var document: AchievementsDocument?
     @State private var firstUse = Date()
@@ -8,6 +10,7 @@ struct AchievementsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(disclosure)
@@ -15,15 +18,19 @@ struct AchievementsView: View {
                         .foregroundStyle(.secondary)
                     userCountRow
                     personalCard
+                        .id(AchievementsSearchAnchor.together.rawValue)
                     if let campaign = document?.campaign, !LaunchConfiguration.storeScreenshots {
                         campaignCard(campaign)
+                            .id(AchievementsSearchAnchor.campaign.rawValue)
                         CampaignPhotoStrip(photos: campaign.gallery, title: "achievements.photos")
                         CampaignUpdatesSection(updates: campaign.visibleUpdates)
                         CampaignThanksSection(notes: campaign.visibleThanks)
                     }
                     totalsCard
                     historySection
+                        .id(AchievementsSearchAnchor.history.rawValue)
                     badgeSection
+                        .id(AchievementsSearchAnchor.badges.rawValue)
                 }
                 .padding(16)
             }
@@ -33,14 +40,29 @@ struct AchievementsView: View {
                     OpenSettingsLink()
                 }
             }
+            .appSearch(tab: .achievements)
+            .onChange(of: router.achievementsAnchor) { _, _ in consumeAchievementsSearch(proxy) }
+            .onChange(of: model.selectedTab) { _, _ in consumeAchievementsSearch(proxy) }
             .navigationDestination(isPresented: $readingCampaign) {
                 if let campaign = document?.campaign {
                     CampaignDetailView(campaign: campaign)
                 }
             }
             .task { await reload() }
+            }
         }
         .accessibilityIdentifier("achievements-screen")
+    }
+
+    private func consumeAchievementsSearch(_ proxy: ScrollViewProxy) {
+        guard model.selectedTab == .achievements, let anchor = router.achievementsAnchor else { return }
+        router.achievementsAnchor = nil
+        if anchor == .campaign, document?.campaign?.hasStory == true {
+            readingCampaign = true
+        }
+        DispatchQueue.main.async {
+            proxy.scrollTo(anchor.rawValue, anchor: .top)
+        }
     }
 
     private var languageCode: String {

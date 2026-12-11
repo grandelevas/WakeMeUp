@@ -10,6 +10,7 @@ private struct AlarmSectionCollapse {
 
 struct AlarmListView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @State private var reorderMode = EditMode.inactive
     @State private var collapsedGroups: Set<UUID> = GroupExpansionStore.collapsedIDs()
     @State private var fromOthersExpanded = SectionExpansionStore.isExpanded(SectionExpansionStore.fromOthers)
@@ -44,6 +45,7 @@ struct AlarmListView: View {
                         Text("alarms.empty.hint")
                     } actions: {
                         Button("alarms.empty.action") {
+                            router.editorAnchor = nil
                             model.addAlarm()
                         }
                         .buttonStyle(.borderedProminent)
@@ -96,6 +98,7 @@ struct AlarmListView: View {
                         .accessibilityIdentifier("open-settings")
                         .accessibilityLabel("settings.title")
                         Button {
+                            router.editorAnchor = nil
                             model.addAlarm()
                         } label: {
                             Image(systemName: "plus")
@@ -112,6 +115,9 @@ struct AlarmListView: View {
             .navigationDestination(isPresented: $showSettings) {
                 SettingsView()
             }
+            .appSearch(tab: .alarms)
+            .onChange(of: router.alarmListAction) { _, _ in consumeAlarmListSearch() }
+            .onChange(of: model.selectedTab) { _, _ in consumeAlarmListSearch() }
             .navigationDestination(item: $editingGroupID) { id in
                 GroupEditorView(groupID: id)
             }
@@ -170,6 +176,17 @@ struct AlarmListView: View {
 
     private var isReordering: Bool {
         reorderMode == .active
+    }
+
+    private func consumeAlarmListSearch() {
+        guard model.selectedTab == .alarms, let action = router.alarmListAction else { return }
+        router.alarmListAction = nil
+        switch action {
+        case .reorder:
+            if !isReordering { toggleReorder() }
+        case .select:
+            if !selecting { toggleSelecting() }
+        }
     }
 
     private func toggleSelecting() {

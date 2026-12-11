@@ -503,3 +503,12 @@
 "calendar.empty.action" = "Dodaj pierwszy";
 "voice.empty" = "Nie ma jeszcze nagrania. Stuknij Nagraj.";
 "video.empty" = "Nie ma jeszcze wideo. Nagraj krótką wiadomość.";
+"search.prompt" = "Szukaj ustawień i funkcji";
+"search.empty" = "Nic nie pasuje.";
+"search.clear" = "Wyczyść wyszukiwanie";
+"search.reorderGroups" = "Zmień kolejność grup";
+"search.selectAlarms" = "Zaznacz alarmy";
+"search.bulkEdit" = "Edytuj zaznaczone alarmy";
+"search.alarmTime" = "Godzina alarmu";
+"search.alarmVoice" = "Wiadomość głosowa przy alarmie";
+"search.sharingVoice" = "Wiadomość głosowa dla kogoś";

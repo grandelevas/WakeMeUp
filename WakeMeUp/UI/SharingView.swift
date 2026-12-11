@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SharingView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @State private var remoteTime = Date()
     @State private var inviting = false
     @State private var inviteeDraft = ""
@@ -20,6 +21,7 @@ struct SharingView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 if !model.suppressPermissionBanner {
                     Section {
@@ -29,21 +31,28 @@ struct SharingView: View {
                     }
                 }
                 ownNameSection
+                    .id(SharingSearchAction.ownName.scrollID)
                 if model.showsSimulatedPreview && !model.suppressPermissionBanner {
                     previewSection
+                        .id("sharing-preview")
                 } else if !model.showsSimulatedPreview {
                     cloudSection
+                        .id(SharingSearchAction.invite.scrollID)
                 }
                 if !model.showsSimulatedPreview {
                     friendGroupSection
+                        .id(SharingSearchAction.friendGroups.scrollID)
                 }
                 if !model.soundOffers.isEmpty {
                     ringtoneOfferSection
+                        .id(SharingSearchAction.incomingRingtones.scrollID)
                 }
                 if !model.showsSimulatedPreview {
                     sendRingtoneSection
+                        .id(SharingSearchAction.sendRingtone.scrollID)
                 }
                 contactSection
+                    .id(SharingSearchAction.contacts.scrollID)
             }
             .refreshable {
                 await model.refreshRemote()
@@ -64,6 +73,12 @@ struct SharingView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     OpenSettingsLink()
                 }
+            }
+            .appSearch(tab: .sharing)
+            .onChange(of: router.sharingAction) { _, _ in consumeSharingSearch(proxy) }
+            .onChange(of: model.selectedTab) { _, tab in
+                guard tab == .sharing else { return }
+                consumeSharingSearch(proxy)
             }
             .sheet(isPresented: $inviting) { inviteSheet }
             .sheet(isPresented: $addingFriendGroup) { friendGroupSheet }
@@ -128,8 +143,60 @@ struct SharingView: View {
                     }
                 }
             }
+            }
         }
         .accessibilityIdentifier("sharing-screen")
+    }
+
+    private func consumeSharingSearch(_ proxy: ScrollViewProxy) {
+        guard model.selectedTab == .sharing, let action = router.sharingAction else { return }
+        router.sharingAction = nil
+        switch action {
+        case .ownName:
+            ownNameDraft = model.ownName
+            editingOwnName = true
+        case .invite:
+            if model.showsSimulatedPreview {
+                scrollSharing(proxy, "sharing-preview")
+            } else {
+                inviteeDraft = ""
+                inviting = true
+            }
+        case .sendRingtone:
+            if model.showsSimulatedPreview {
+                scrollSharing(proxy, SharingSearchAction.contacts.scrollID)
+            } else {
+                sendingRingtone = true
+            }
+        case .addFriendGroup:
+            if model.showsSimulatedPreview {
+                scrollSharing(proxy, "sharing-preview")
+            } else if GroupButtonPolicy.canAddGroup(contactCount: contacts.count) {
+                addingFriendGroup = true
+            } else {
+                scrollSharing(proxy, action.scrollID)
+            }
+        case .incomingRingtones:
+            if model.soundOffers.isEmpty {
+                scrollSharing(proxy, SharingSearchAction.contacts.scrollID)
+            } else {
+                scrollSharing(proxy, action.scrollID)
+            }
+        case .contacts:
+            scrollSharing(proxy, action.scrollID)
+        case .friendGroups:
+            if model.showsSimulatedPreview {
+                scrollSharing(proxy, "sharing-preview")
+            } else {
+                scrollSharing(proxy, action.scrollID)
+            }
+        }
+    }
+
+    private func scrollSharing(_ proxy: ScrollViewProxy, _ id: String) {
+        DispatchQueue.main.async {
+            proxy.scrollTo(id, anchor: .top)
+        }
     }
 
     private var sendRingtoneSection: some View {

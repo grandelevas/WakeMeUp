@@ -2,14 +2,18 @@ import SwiftUI
 import UIKit
 
 struct SettingsView: View {
+    var focus: SettingsFocus? = nil
     @Environment(AppModel.self) private var model
     @Environment(AppearanceSettings.self) private var appearance
     @Environment(\.appAccent) private var appAccent
     @State private var alarmSoundPreview = SoundPreviewPlayer()
     @State private var napPreview = SoundPreviewPlayer()
+    @State private var page: SettingsPage?
+    @State private var appliedFocus = false
     @State private var importingDefaultSound = false
 
     var body: some View {
+        ScrollViewReader { proxy in
         Form {
             if let notice = model.iCloudNotice {
                 Section {
@@ -33,7 +37,9 @@ struct SettingsView: View {
                     HowItWorksView()
                 }
             }
+            .id(SettingsSection.appInfo)
             appearanceSection
+                .id(SettingsSection.appearance)
             Section {
                 Toggle(isOn: Binding(
                     get: { model.speakTime },
@@ -47,6 +53,7 @@ struct SettingsView: View {
                     topic: "settings.speakTime"
                 )
             }
+            .id(SettingsSection.speakTime)
             Section("settings.defaultSnooze") {
                 Stepper(
                     value: Binding(
@@ -63,6 +70,7 @@ struct SettingsView: View {
                     topic: "settings.defaultSnooze"
                 )
             }
+            .id(SettingsSection.defaultSnooze)
             SoundChoiceList(
                 soundID: Binding(
                     get: { model.defaultAlarmSoundID },
@@ -77,6 +85,7 @@ struct SettingsView: View {
                 importAccessibilityIdentifier: "settings-import-sound",
                 onImport: { importingDefaultSound = true }
             )
+            .id(SettingsSection.defaultSound)
             SoundChoiceList(
                 soundID: Binding(
                     get: { model.napSoundID },
@@ -86,6 +95,7 @@ struct SettingsView: View {
                 showsImport: SettingsSoundImport.showsOnNapSound,
                 title: "nap.sound"
             )
+            .id(SettingsSection.napSound)
             Section("settings.alarmAccess") {
                 LabeledContent("settings.alarmAccess", value: accessText)
                 if model.authorization == .denied {
@@ -106,6 +116,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .id(SettingsSection.alarmAccess)
             Section {
                 LabeledContent(
                     "settings.notifications",
@@ -117,9 +128,11 @@ struct SettingsView: View {
                     topic: "settings.notifications"
                 )
             }
+            .id(SettingsSection.notifications)
             Section("settings.backend") {
                 Text(model.usesCloudKit ? "settings.backend.cloudkit" : "settings.backend.preview")
             }
+            .id(SettingsSection.backend)
             Section("settings.about") {
                 SettingsHelpDisclosure(
                     text: "settings.about.body",
@@ -127,6 +140,7 @@ struct SettingsView: View {
                     topic: "settings.about"
                 )
             }
+            .id(SettingsSection.about)
             Section("settings.privacy") {
                 SettingsHelpDisclosure(
                     text: "settings.privacy.body",
@@ -134,10 +148,16 @@ struct SettingsView: View {
                     topic: "settings.privacy"
                 )
             }
-            AlarmHistorySection()
+            .id(SettingsSection.privacy)
+            AlarmHistorySection(startsExpanded: focus == .section(.alarmHistory))
+                .id(SettingsSection.alarmHistory)
         }
         .navigationTitle("settings.title")
         .accessibilityIdentifier("settings-screen")
+        .navigationDestination(item: $page) { page in
+            settingsPage(page)
+        }
+        .onAppear { reveal(proxy) }
         .soundFileImporter(isPresented: $importingDefaultSound) { importedID in
             let next = SettingsSoundImport.defaultSoundID(
                 afterImporting: importedID,
@@ -149,6 +169,32 @@ struct SettingsView: View {
         .onDisappear {
             alarmSoundPreview.stop()
             napPreview.stop()
+        }
+        }
+    }
+
+    @ViewBuilder
+    private func settingsPage(_ page: SettingsPage) -> some View {
+        switch page {
+        case .releaseNotes:
+            ReleaseNotesView()
+        case .diagnostics:
+            DiagnosticsView()
+        case .howItWorks:
+            HowItWorksView()
+        }
+    }
+
+    private func reveal(_ proxy: ScrollViewProxy) {
+        guard !appliedFocus, let focus else { return }
+        appliedFocus = true
+        switch focus {
+        case .page(let page):
+            DispatchQueue.main.async { self.page = page }
+        case .section(let section):
+            DispatchQueue.main.async {
+                proxy.scrollTo(section, anchor: .top)
+            }
         }
     }
 

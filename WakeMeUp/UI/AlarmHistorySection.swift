@@ -5,7 +5,12 @@ struct AlarmHistorySection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pendingVersionID: UUID?
-    @State private var expanded = false
+    @State private var expanded: Bool
+
+    init(startsExpanded: Bool = false) {
+        _pendingVersionID = State(initialValue: nil)
+        _expanded = State(initialValue: startsExpanded)
+    }
 
     var body: some View {
         Section {
