@@ -503,3 +503,12 @@
 "calendar.empty.action" = "Add the first one";
 "voice.empty" = "No recording yet. Tap Record.";
 "video.empty" = "No video yet. Record a short message.";
+"search.prompt" = "Search settings and features";
+"search.empty" = "Nothing matches.";
+"search.clear" = "Clear search";
+"search.reorderGroups" = "Reorder alarm groups";
+"search.selectAlarms" = "Select alarms";
+"search.bulkEdit" = "Edit selected alarms";
+"search.alarmTime" = "Alarm time";
+"search.alarmVoice" = "Voice message on an alarm";
+"search.sharingVoice" = "Voice message for someone";

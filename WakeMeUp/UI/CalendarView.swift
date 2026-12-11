@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CalendarView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @Environment(\.appAccent) private var appAccent
     @State private var visibleMonth = Date.now
     @State private var selectedDay = Calendar.current.startOfDay(for: .now)
@@ -42,6 +43,9 @@ struct CalendarView: View {
                     OpenSettingsLink()
                 }
             }
+            .appSearch(tab: .calendar)
+            .onChange(of: router.calendarAction) { _, _ in consumeCalendarSearch() }
+            .onChange(of: model.selectedTab) { _, _ in consumeCalendarSearch() }
             .sheet(item: $draft) { draft in
                 CalendarAlarmEditor(draft: draft, onSave: { alarm in
                     model.saveCalendarAlarm(alarm)
@@ -51,6 +55,17 @@ struct CalendarView: View {
             }
         }
         .accessibilityIdentifier("calendar-screen")
+    }
+
+    private func consumeCalendarSearch() {
+        guard model.selectedTab == .calendar, router.calendarAction == .add else { return }
+        router.calendarAction = nil
+        draft = CalendarAlarmDraft(
+            day: selectedDay,
+            calendar: calendar,
+            snoozeMinutes: model.defaultSnoozeMinutes,
+            soundID: model.soundForNewAlarm()
+        )
     }
 
     private var monthHeader: some View {

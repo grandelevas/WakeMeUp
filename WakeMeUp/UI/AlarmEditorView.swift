@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AlarmEditorView: View {
     @Environment(AppModel.self) private var model
+    @Environment(AppSearchRouter.self) private var router
     @Environment(\.dismiss) private var dismiss
     @State private var draft: AlarmDraft
     @State private var time: Date
@@ -29,6 +30,7 @@ struct AlarmEditorView: View {
                         draft.hour = calendar.component(.hour, from: newValue)
                         draft.minute = calendar.component(.minute, from: newValue)
                     }
+                    .id(AlarmEditorAnchor.time.rawValue)
 
                 Section("alarm.repeat") {
                     DayPicker(selection: $draft.repeatDays)
@@ -36,6 +38,7 @@ struct AlarmEditorView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .id(AlarmEditorAnchor.repeatDays.rawValue)
 
                 if draft.repeatDays.isEmpty {
                     Section {
@@ -48,6 +51,7 @@ struct AlarmEditorView: View {
                     } footer: {
                         Text("alarm.date.help")
                     }
+                    .id(AlarmEditorAnchor.date.rawValue)
                 }
 
                 Section("alarm.label") {
@@ -68,6 +72,7 @@ struct AlarmEditorView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+                .id(AlarmEditorAnchor.note.rawValue)
 
                 voiceSection
                     .id("demo-voice")
@@ -75,10 +80,12 @@ struct AlarmEditorView: View {
                 VideoMessageSection(videoID: draft.videoFileID) { id in
                     draft.videoFileID = id
                 }
+                .id(AlarmEditorAnchor.video.rawValue)
 
                 SoundChoiceList(soundID: $draft.soundID, preview: preview, showsImport: true) {
                     importing = true
                 }
+                .id(AlarmEditorAnchor.sound.rawValue)
 
                 Section {
                     Toggle("alarm.snooze", isOn: $draft.snoozeEnabled)
@@ -88,6 +95,7 @@ struct AlarmEditorView: View {
                         }
                     }
                 }
+                .id(AlarmEditorAnchor.snooze.rawValue)
 
                 Section("alarm.group") {
                     Picker("alarm.group", selection: $draft.groupID) {
@@ -102,6 +110,7 @@ struct AlarmEditorView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .id(AlarmEditorAnchor.group.rawValue)
 
                 Section {
                     TextField("alarm.song.placeholder", text: $draft.songText)
@@ -118,6 +127,7 @@ struct AlarmEditorView: View {
                 } footer: {
                     Text("alarm.song.help")
                 }
+                .id(AlarmEditorAnchor.song.rawValue)
 
                 if !draft.isNew, model.editingSentCommandID == nil {
                     Section {
@@ -152,6 +162,12 @@ struct AlarmEditorView: View {
                 playPreview(of: id)
             }
             .onAppear {
+                if let anchor = router.editorAnchor {
+                    router.editorAnchor = nil
+                    DispatchQueue.main.async {
+                        proxy.scrollTo(anchor.rawValue, anchor: .top)
+                    }
+                }
                 if LaunchConfiguration.seedDemo, LaunchConfiguration.screen == .editor {
                     DispatchQueue.main.async {
                         proxy.scrollTo("demo-voice", anchor: UnitPoint(x: 0.5, y: 0.28))
