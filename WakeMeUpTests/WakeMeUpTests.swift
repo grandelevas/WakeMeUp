@@ -1281,7 +1281,7 @@ final class AsyncDeadlineTests: XCTestCase {
 }
 
 final class ReleaseNotesTests: XCTestCase {
-    func testNewestEntryComesFirstAndBuildIsOptional() throws {
+    func testFileOrderIsNewestFirstAndBuildIsOptional() throws {
         let json = """
         {"entries":[
           {"version":"1.0.0","date":"2026-11-19","changes":{"en":["Older"],"pl":["Starsze"]}},
@@ -1289,9 +1289,9 @@ final class ReleaseNotesTests: XCTestCase {
         ]}
         """.data(using: .utf8)!
         let notes = try ReleaseNotesDocument.decode(json).newestFirst
-        XCTAssertEqual(notes.map(\.heading), ["1.0.0 (22)", "1.0.0"])
-        XCTAssertEqual(notes[0].bullets(for: "pl"), ["Nowsze"])
-        XCTAssertEqual(notes[1].bullets(for: "fr"), ["Older"])
+        XCTAssertEqual(notes.map(\.heading), ["1.0.0", "1.0.0 (22)"])
+        XCTAssertEqual(notes[0].bullets(for: "pl"), ["Starsze"])
+        XCTAssertEqual(notes[1].bullets(for: "fr"), ["Newer"])
         XCTAssertEqual(notes[0].sections(for: "en").populated, [.highlights])
     }
 
@@ -1314,12 +1314,21 @@ final class ReleaseNotesTests: XCTestCase {
     func testBundledHistoryStartsWithTheLatestChange() {
         let notes = ReleaseNotesDocument.bundled().newestFirst
         XCTAssertGreaterThanOrEqual(notes.count, 7)
-        XCTAssertEqual(notes.first?.date, notes.map(\.date).max())
+        let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
+        XCTAssertTrue(polish.contains("wyszukiwanie"))
+        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.highlights, .features])
+        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.highlights, .features])
+        guard let ringtone = notes.first(where: { note in
+            note.bullets(for: "en").contains { $0.contains("a copy is kept in iCloud with your alarms") }
+        }) else {
+            XCTFail("Missing the ringtone entry dated after the calendar")
+            return
+        }
+        XCTAssertGreaterThan(notes.firstIndex(of: ringtone) ?? -1, 0)
+        XCTAssertLessThan(notes[0].date, ringtone.date)
         let english = notes.flatMap { $0.bullets(for: "en") }.joined(separator: " ")
         XCTAssertTrue(english.contains("full screen"))
         XCTAssertTrue(english.contains("Achievements"))
-        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.highlights, .features, .fixes])
-        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.highlights, .features, .fixes])
         XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
     }
 

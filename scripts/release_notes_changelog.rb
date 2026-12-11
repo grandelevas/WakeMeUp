@@ -20,8 +20,10 @@ module ReleaseNotesChangelog
 
   module_function
 
+  # The first entry is What's New. Date stamps are labels, not a sort key:
+  # from 3 December 2026 each edit was dated one day after the previous entry.
   def newest(document)
-    document.fetch("entries").max_by { |entry| [entry["date"].to_s, entry["build"].to_i] }
+    document.fetch("entries").first
   end
 
   def text(entry, language)

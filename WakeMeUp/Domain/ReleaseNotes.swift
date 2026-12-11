@@ -86,11 +86,11 @@ struct ReleaseNote: Equatable, Identifiable {
 struct ReleaseNotesDocument: Equatable {
     var entries: [ReleaseNote]
 
+    /// File order, newest first. The date is only the label on the row.
+    /// From 3 December 2026 each new entry was stamped one day after the previous
+    /// one, so those stamps ran ahead of the calendar and must not jump the queue.
     var newestFirst: [ReleaseNote] {
-        entries.sorted { lhs, rhs in
-            if lhs.date != rhs.date { return lhs.date > rhs.date }
-            return (lhs.build ?? -1) > (rhs.build ?? -1)
-        }
+        entries
     }
 
     static func decode(_ data: Data) throws -> ReleaseNotesDocument {
