@@ -9,6 +9,8 @@ struct SoundChoiceList: View {
     var footer: LocalizedStringKey? = nil
     var footerIdentifier: String = "sound-choice-help"
     var footerTopic: String = "alarm.sound"
+    /// Set only where this list needs its own identifier. Other import buttons stay as they are.
+    var importAccessibilityIdentifier: String? = nil
     var onImport: () -> Void = {}
     @State private var renaming: CustomSound?
     @State private var renameText = ""
@@ -28,7 +30,7 @@ struct SoundChoiceList: View {
             }
             .pickerStyle(.menu)
             if showsImport {
-                Button("sound.import", action: onImport)
+                importButton
             }
             if let custom = selectedCustom {
                 Button("sound.rename") {
@@ -60,12 +62,22 @@ struct SoundChoiceList: View {
         }
     }
 
+    @ViewBuilder
+    private var importButton: some View {
+        if let importAccessibilityIdentifier {
+            Button("sound.import", action: onImport)
+                .accessibilityIdentifier(importAccessibilityIdentifier)
+        } else {
+            Button("sound.import", action: onImport)
+        }
+    }
+
     private var voiceRecordings: [CustomSound] {
-        model.customSounds.filter { SoundLibraryEdit.isVoiceRecording($0.id) }
+        SoundLibraryEdit.voiceRecordings(in: model.customSounds)
     }
 
     private var importedSounds: [CustomSound] {
-        model.customSounds.filter { !SoundLibraryEdit.isVoiceRecording($0.id) }
+        SoundLibraryEdit.importedRingtones(in: model.customSounds)
     }
 
     private var renamePresented: Binding<Bool> {
