@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.appAccent) private var appAccent
     @State private var alarmSoundPreview = SoundPreviewPlayer()
     @State private var napPreview = SoundPreviewPlayer()
+    @State private var importingDefaultSound = false
 
     var body: some View {
         Form {
@@ -68,10 +69,13 @@ struct SettingsView: View {
                     set: { model.setDefaultAlarmSoundID($0) }
                 ),
                 preview: alarmSoundPreview,
+                showsImport: SettingsSoundImport.showsOnDefaultSound,
                 title: "settings.defaultSound",
                 footer: "settings.defaultSound.help",
                 footerIdentifier: "settings-default-sound-help",
-                footerTopic: "settings.defaultSound"
+                footerTopic: "settings.defaultSound",
+                importAccessibilityIdentifier: "settings-import-sound",
+                onImport: { importingDefaultSound = true }
             )
             SoundChoiceList(
                 soundID: Binding(
@@ -79,6 +83,7 @@ struct SettingsView: View {
                     set: { model.setNapSoundID($0) }
                 ),
                 preview: napPreview,
+                showsImport: SettingsSoundImport.showsOnNapSound,
                 title: "nap.sound"
             )
             Section("settings.alarmAccess") {
@@ -133,6 +138,14 @@ struct SettingsView: View {
         }
         .navigationTitle("settings.title")
         .accessibilityIdentifier("settings-screen")
+        .soundFileImporter(isPresented: $importingDefaultSound) { importedID in
+            let next = SettingsSoundImport.defaultSoundID(
+                afterImporting: importedID,
+                currentDefault: model.defaultAlarmSoundID
+            )
+            guard next != model.defaultAlarmSoundID else { return }
+            model.setDefaultAlarmSoundID(next)
+        }
         .onDisappear {
             alarmSoundPreview.stop()
             napPreview.stop()

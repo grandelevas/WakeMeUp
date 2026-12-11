@@ -863,7 +863,7 @@ final class AppModel {
                 filename: "\(id).caf",
                 sourceFileName: record.sourceName
             )
-            update { $0.customSounds.append(sound) }
+            update { $0.customSounds = SoundLibraryEdit.appended(sound, to: $0.customSounds) }
             return id
         } catch {
             report(summary: String(localized: "sound.unreadable"))
