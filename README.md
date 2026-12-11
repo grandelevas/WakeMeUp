@@ -204,7 +204,7 @@ Jednorazowo, w Safari:
 
 ## Update history
 
-Settings shows **Update history** / **Historia aktualizacji** under the version. The list is `WakeMeUp/Resources/release-notes.json`, newest entry first. Each entry has `version`, an optional `build` (omit it when the TestFlight build number is unknown), `date` as `YYYY-MM-DD`, and `changes` with `en` and `pl` bullet lists written for people using the app. Add a new object at the top of `entries` when a build ships. The first launch after the installed build number changes shows the newest entry once. The first install only remembers the build and stays quiet.
+Settings shows **Update history** / **Historia aktualizacji** under the version. The list is `WakeMeUp/Resources/release-notes.json`, newest entry first. Each entry has `version`, an optional `build` (omit it when the TestFlight build number is unknown), `date` as `YYYY-MM-DD`, and `changes` with `en` and `pl` bullet lists written for people using the app. Add a new object at the top of `entries` when a build ships. The on-screen order and the TestFlight What's New text follow that file order. The date is the day the changes were made, not a sort key: from 3 December 2026 each new entry was dated one day after the previous one, so the ringtone entry is stamped 2026-12-13 even though it was written on 9 December, and it stays below later real days. The first launch after the installed build number changes shows the newest entry once. The first install only remembers the build and stays quiet.
 
 ## Project layout
 

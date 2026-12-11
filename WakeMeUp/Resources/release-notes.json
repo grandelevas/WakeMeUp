@@ -2,6 +2,106 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-11",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Every tab has search: Nap, Alarms, Sharing, Calendar, and Achievements. Tapping a result opens that setting, tab, or screen."
+          ],
+          "features": [
+            "Search matches Polish and English, including words without Polish diacritics.",
+            "In Settings, under Default alarm sound, there is Import from Files. The new ringtone shows up in the sound lists and does not change the sound you already chose."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [
+            "Na każdej karcie jest wyszukiwanie: Drzemka, Alarmy, Współpraca, Kalendarz i Osiągnięcia. Stuknięcie wyniku otwiera to ustawienie, kartę albo ekran."
+          ],
+          "features": [
+            "Wyszukiwanie działa po polsku i po angielsku, także bez polskich znaków.",
+            "W Ustawieniach, w sekcji Domyślny dźwięk alarmu, jest Importuj z Plików. Nowy dzwonek pojawia się na listach dźwięków i nie zmienia dźwięku, który już wybrałeś."
+          ],
+          "fixes": []
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-10",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Settings, at the bottom, has earlier copies of your alarms. Tap a copy and confirm to bring back the time, repeat days, date, on or off, sound, name, and group."
+          ],
+          "features": [
+            "The copies stay in iCloud, including after a reinstall. Alarms you added later stay, deleted ones do not come back, and alarms from other people are left unchanged.",
+            "Save alarm copies stores one copy of the alarms as they are now. The button then says Update alarm copies and replaces only that copy, marked Manual copy.",
+            "The copies section starts collapsed. Long explanations in Settings do too, under Show description. Tap to read one, and tap Hide description to close it.",
+            "After you select alarms, the bottom button says Edit and shows how many are selected."
+          ],
+          "fixes": [
+            "Changing several alarms at once no longer copies the first alarm's time and weekdays onto the others. The line under the editor says that only what you change is saved."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "W Ustawieniach, na dole, są Wcześniejsze kopie alarmów. Stuknij kopię i potwierdź, żeby przywrócić godzinę, dni powtarzania, datę, włączenie, dźwięk, nazwę i grupę."
+          ],
+          "features": [
+            "Kopie zostają w iCloud, także po ponownej instalacji. Alarmy dodane później zostają, usunięte nie wracają, a alarmy od innych osób się nie zmieniają.",
+            "Przycisk Zapisz kopie alarmów zapisuje jedną kopię alarmów takich, jakie są teraz. Potem ten przycisk nazywa się Uaktualnij kopie alarmów i podmienia tylko tę kopię, oznaczoną jako Kopia ręczna.",
+            "Sekcja kopii jest na początku zwinięta. Długie opisy w Ustawieniach też: widać Pokaż opis, a po stuknięciu Ukryj opis.",
+            "Po zaznaczeniu alarmów przycisk na dole nazywa się Edytuj i w nawiasie ma liczbę zaznaczonych."
+          ],
+          "fixes": [
+            "Zmiana kilku alarmów naraz nie kopiuje już godziny i dni z pierwszego alarmu na pozostałe. Pod edytorem widać, że zapisuje się tylko to, co zmienisz."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-09",
+      "changes": {
+        "en": {
+          "highlights": [
+            "Send ringtone is on the Sharing screen, above the contacts. You can tick several people and groups, and each person gets the ringtone once.",
+            "A friend group has Wake now and Remove from group. Swipe the group left to delete it, after you confirm."
+          ],
+          "features": [
+            "Only a ringtone of your own can be sent. When you have none, the sheet says there is nothing to send.",
+            "Wake now in a group wakes everyone who can be reached right now, and names anyone who was not woken.",
+            "Remove from group lets you tick several people. They stay in your contacts, and alarms already sent stay. When the last person is removed, the group is deleted.",
+            "An edit of an alarm you already sent stays on this iPhone. It reaches the other person only after Send again."
+          ],
+          "fixes": [
+            "A ringtone saved under its own file name comes back to the list with that name. If the phone only has the copy that plays for a minute, the ringtone still comes back.",
+            "If the ringtone list is lost, a ringtone comes back with the name you gave it. If you did not rename it, the file name comes back, not Recovered ringtone.",
+            "The stop button ends the alarm and does not start it again."
+          ]
+        },
+        "pl": {
+          "highlights": [
+            "Wyślij dzwonek jest na ekranie Współpraca, nad kontaktami. Możesz zaznaczyć kilka osób i grup, a każda osoba dostaje dzwonek raz.",
+            "Grupa znajomych ma Obudź teraz i Usuń z grupy. Grupę usuwa się gestem w lewo, po potwierdzeniu."
+          ],
+          "features": [
+            "Wysłać można tylko własny dzwonek. Gdy go nie masz, widać, że nie ma czego wysłać.",
+            "Obudź teraz w grupie budzi każdego, do kogo da się teraz dotrzeć, i podaje, kogo nie obudzono.",
+            "Usuń z grupy pozwala zaznaczyć kilka osób. Zostają w kontaktach, a wysłane alarmy też. Gdy znika ostatnia osoba, grupa jest usuwana.",
+            "Zmiana alarmu, który już wysłałeś, zostaje na tym telefonie. Do drugiej osoby trafia dopiero, gdy stukniesz Wyślij ponownie."
+          ],
+          "fixes": [
+            "Dzwonek zapisany pod własną nazwą pliku wraca na listę z tą nazwą. Gdy w telefonie jest tylko kopia, która gra przez minutę, dzwonek i tak wraca.",
+            "Gdy lista dzwonków zginie, dzwonek wraca z nazwą, którą mu nadałeś. Jeśli jej nie zmieniałeś, wraca nazwa pliku, a nie Odzyskany dzwonek.",
+            "Przycisk wyłączenia zatrzymuje alarm i nie włącza go od nowa."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-13",
       "changes": {
         "en": {
