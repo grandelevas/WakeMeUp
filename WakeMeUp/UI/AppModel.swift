@@ -549,11 +549,14 @@ final class AppModel {
 
     /// Reads Settings again. A value remembered at launch is not used for a new alarm.
     func soundForNewAlarm() -> String {
-        let resolved = DefaultAlarmSound.forNewAlarm(
-            in: .standard,
-            availableCustomIDs: Set(snapshot.customSounds.map(\.id))
-        )
+        let ids = Set(snapshot.customSounds.map(\.id))
+        let stored = DefaultAlarmSound.soundID(in: .standard)
+        let resolved = DefaultAlarmSound.resolved(stored, availableCustomIDs: ids)
         defaultAlarmSoundID = resolved
+        if DefaultAlarmSound.persists(resolved, replacing: stored) {
+            DefaultAlarmSound.setSoundID(resolved, in: .standard)
+            notePersonalSettingsChanged()
+        }
         return resolved
     }
 
@@ -711,7 +714,7 @@ final class AppModel {
                 $0.sentAlarms[index].alarm.soundID = SoundCatalog.defaultID
             }
         }
-        if defaultAlarmSoundID == soundID {
+        if DefaultAlarmSound.libraryID(defaultAlarmSoundID, availableCustomIDs: [soundID]) != nil {
             setDefaultAlarmSoundID(SoundCatalog.defaultID)
         }
         if let filename {
@@ -897,7 +900,7 @@ final class AppModel {
                     ? .oneShot(fireAt: Date().addingTimeInterval(3))
                     : .wallClock(hour: remoteHour, minute: remoteMinute, repeatDays: []),
                 label: remoteLabel.trimmingCharacters(in: .whitespacesAndNewlines),
-                soundID: defaultAlarmSoundID,
+                soundID: soundForNewAlarm(),
                 snoozeEnabled: true,
                 snoozeMinutes: defaultSnoozeMinutes,
                 isEnabled: true,

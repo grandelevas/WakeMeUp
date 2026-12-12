@@ -23,10 +23,13 @@ enum LibraryFileLoad {
 enum DefaultSoundRestore {
     static func resolved(stored: String, customIDs: Set<String>, backupKnown: Bool) -> String {
         let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !backupKnown, !SoundCatalog.isBundled(trimmed), !customIDs.contains(trimmed) {
-            return trimmed.isEmpty ? SoundCatalog.defaultID : trimmed
+        let known = DefaultAlarmSound.resolved(trimmed, availableCustomIDs: customIDs)
+        if known != SoundCatalog.defaultID || DefaultAlarmSound.bundledID(trimmed) != nil || trimmed.isEmpty {
+            return known
         }
-        return DefaultAlarmSound.resolved(stored, availableCustomIDs: customIDs)
+        // The ringtone is not on the phone yet. Keep the stored id until a backup has been read.
+        if !backupKnown { return trimmed }
+        return SoundCatalog.defaultID
     }
 }
 

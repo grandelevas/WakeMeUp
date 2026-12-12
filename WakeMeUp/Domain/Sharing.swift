@@ -1115,13 +1115,17 @@ enum SharedAlarmTone {
 
     /// An imported ringtone. Voice clips and bundled catalog sounds are not included.
     static func isImported(_ soundID: String, customSounds: [CustomSound]) -> Bool {
-        guard !soundID.hasPrefix("voice-"), !SoundCatalog.isBundled(soundID) else { return false }
-        return customSounds.contains { $0.id == soundID }
+        guard let id = DefaultAlarmSound.libraryID(soundID, availableCustomIDs: Set(customSounds.map(\.id))) else {
+            return false
+        }
+        return !id.hasPrefix("voice-")
     }
 
     /// The file AlarmKit plays. An imported tone is stored as `{id}.caf`.
     static func ringingFilename(soundID: String, customSounds: [CustomSound]) -> String? {
-        guard let custom = customSounds.first(where: { $0.id == soundID }) else { return nil }
+        let ids = Set(customSounds.map(\.id))
+        let match = DefaultAlarmSound.libraryID(soundID, availableCustomIDs: ids) ?? soundID
+        guard let custom = customSounds.first(where: { $0.id == match }) else { return nil }
         return VoiceFiles.ringingFilename(stored: custom.filename)
     }
 
