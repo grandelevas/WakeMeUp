@@ -18,14 +18,8 @@ struct SoundChoiceList: View {
     var body: some View {
         Section(title) {
             Picker("alarm.sound", selection: pickerSelection) {
-                ForEach(SoundCatalog.bundled) { sound in
-                    Text(LocalizedStringKey(sound.localizationKey)).tag(sound.id)
-                }
-                ForEach(voiceRecordings) { sound in
-                    Text(sound.displayName).tag(sound.id)
-                }
-                ForEach(importedSounds) { sound in
-                    Text(sound.displayName).tag(sound.id)
+                ForEach(optionIDs, id: \.self) { id in
+                    Text(label(for: id)).tag(id as String)
                 }
             }
             .pickerStyle(.menu)
@@ -80,20 +74,44 @@ struct SoundChoiceList: View {
         SoundLibraryEdit.importedRingtones(in: model.customSounds)
     }
 
+    /// Bundled sounds and custom ringtones share one tag list. A later list used to leave a custom id unmatched, so the menu showed Classic and wrote that into the alarm.
+    private var optionIDs: [String] {
+        SoundMenu.optionIDs(
+            bundled: SoundCatalog.bundled.map(\.id),
+            voiceIDs: voiceRecordings.map(\.id),
+            importedIDs: importedSounds.map(\.id)
+        )
+    }
+
+    private func label(for id: String) -> LocalizedStringKey {
+        if let sound = SoundCatalog.bundled.first(where: { $0.id == id }) {
+            return LocalizedStringKey(sound.localizationKey)
+        }
+        if let custom = model.customSounds.first(where: { $0.id == id }) {
+            let name = custom.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LocalizedStringKey(name.isEmpty ? id : name)
+        }
+        return LocalizedStringKey(id)
+    }
+
     private var renamePresented: Binding<Bool> {
         Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
     }
 
     private var selectedCustom: CustomSound? {
-        model.customSounds.first { $0.id == soundID }
+        guard let match = DefaultAlarmSound.libraryID(soundID, availableCustomIDs: Set(model.customSounds.map(\.id))) else {
+            return nil
+        }
+        return model.customSounds.first { $0.id == match }
     }
 
     /// Playback runs only from this setter. Assigning `soundID` elsewhere, such as deleting a voice, does not.
     private var pickerSelection: Binding<String> {
         Binding(
-            get: { soundID },
+            get: { SoundMenu.tag(stored: soundID, options: optionIDs) },
             set: { newValue in
-                guard newValue != soundID else { return }
+                let shown = SoundMenu.tag(stored: soundID, options: optionIDs)
+                guard newValue != shown else { return }
                 soundID = newValue
                 guard let url = SoundFiles.previewURL(for: newValue, customSounds: model.customSounds) else {
                     preview.stop()
@@ -106,7 +124,7 @@ struct SoundChoiceList: View {
 
     private func delete(_ sound: CustomSound) {
         preview.stop()
-        if soundID == sound.id {
+        if DefaultAlarmSound.libraryID(soundID, availableCustomIDs: [sound.id]) != nil {
             soundID = SoundCatalog.defaultID
         }
         model.deleteCustomSound(sound.id)

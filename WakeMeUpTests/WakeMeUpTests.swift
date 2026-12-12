@@ -1313,11 +1313,18 @@ final class ReleaseNotesTests: XCTestCase {
 
     func testBundledHistoryStartsWithTheLatestChange() {
         let notes = ReleaseNotesDocument.bundled().newestFirst
-        XCTAssertGreaterThanOrEqual(notes.count, 7)
+        XCTAssertGreaterThanOrEqual(notes.count, 8)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("wyszukiwanie"))
-        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.highlights, .features])
-        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.highlights, .features])
+        XCTAssertTrue(polish.contains("domyślny"))
+        XCTAssertTrue(polish.contains("własny"))
+        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.fixes])
+        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.fixes])
+        guard let search = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("wyszukiwanie") }) else {
+            XCTFail("Missing the search entry")
+            return
+        }
+        XCTAssertEqual(search.sections(for: "en").populated, [.highlights, .features])
+        XCTAssertEqual(search.sections(for: "pl").populated, [.highlights, .features])
         guard let ringtone = notes.first(where: { note in
             note.bullets(for: "en").contains { $0.contains("a copy is kept in iCloud with your alarms") }
         }) else {
@@ -4344,6 +4351,74 @@ final class NapCalendarTests: XCTestCase {
         XCTAssertEqual(VoiceRemoval.sound(afterClearing: "chime", fallback: sound), "chime")
         XCTAssertFalse(SoundChoicePreview.plays(whenPickerChanges: false))
         XCTAssertTrue(SoundChoicePreview.plays(whenPickerChanges: true))
+    }
+
+    func testCustomRingtoneStaysTheDefaultWhenCreatingAlarms() {
+        let uuid = "A1B2C3D4-E5F6-7890-ABCD-EF1234567890"
+        let library: Set<String> = [uuid, "voice-akhi"]
+        let defaults = UserDefaults(suiteName: "custom-default-\(UUID().uuidString)")!
+
+        DefaultAlarmSound.setSoundID(uuid, in: defaults)
+        XCTAssertEqual(DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: library), uuid)
+
+        DefaultAlarmSound.setSoundID(uuid.lowercased(), in: defaults)
+        XCTAssertEqual(DefaultAlarmSound.resolved(uuid.lowercased(), availableCustomIDs: library), uuid)
+        XCTAssertEqual(DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: library), uuid)
+
+        DefaultAlarmSound.setSoundID("custom-\(uuid.lowercased())", in: defaults)
+        XCTAssertEqual(DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: library), uuid)
+        XCTAssertEqual(
+            DefaultAlarmSound.resolved("custom-\(uuid)", availableCustomIDs: ["custom-\(uuid)"]),
+            "custom-\(uuid)"
+        )
+        XCTAssertEqual(DefaultAlarmSound.resolved("VOICE-AKHI", availableCustomIDs: library), "voice-akhi")
+        XCTAssertEqual(DefaultAlarmSound.resolved("BELL", availableCustomIDs: []), "bell")
+        XCTAssertEqual(DefaultAlarmSound.resolved("custom-\(uuid)", availableCustomIDs: []), SoundCatalog.defaultID)
+        XCTAssertFalse(DefaultAlarmSound.persists(SoundCatalog.defaultID, replacing: "custom-\(uuid)"))
+        XCTAssertTrue(DefaultAlarmSound.persists(uuid, replacing: "custom-\(uuid.lowercased())"))
+        XCTAssertFalse(DefaultAlarmSound.persists(uuid, replacing: uuid))
+        XCTAssertTrue(DefaultAlarmSound.persists(SoundCatalog.defaultID, replacing: "CLASSIC"))
+
+        let options = SoundMenu.optionIDs(
+            bundled: SoundCatalog.bundled.map(\.id),
+            voiceIDs: ["voice-akhi"],
+            importedIDs: [uuid]
+        )
+        XCTAssertEqual(options.first, SoundCatalog.defaultID)
+        XCTAssertEqual(options.last, uuid)
+        XCTAssertEqual(SoundMenu.tag(stored: "custom-\(uuid.lowercased())", options: options), uuid)
+        XCTAssertNotEqual(SoundMenu.tag(stored: uuid, options: options), SoundCatalog.defaultID)
+        XCTAssertEqual(SoundMenu.tag(stored: "CLASSIC", options: options), SoundCatalog.defaultID)
+        XCTAssertEqual(
+            SettingsSoundImport.defaultSoundID(afterImporting: uuid, currentDefault: uuid),
+            uuid
+        )
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 12, hour: 7, minute: 30))!
+        let sound = DefaultAlarmSound.forNewAlarm(in: defaults, availableCustomIDs: library)
+        XCTAssertEqual(AlarmDraft.makeNew(now: now, calendar: calendar, soundID: sound).soundID, uuid)
+        XCTAssertEqual(SpokenAlarm.make(at: now, now: now, calendar: calendar, soundID: sound).soundID, uuid)
+        XCTAssertEqual(CalendarAlarmDraft(day: now, calendar: calendar, soundID: sound).soundID, uuid)
+        XCTAssertEqual(
+            DefaultSoundRestore.resolved(stored: "custom-\(uuid.lowercased())", customIDs: library, backupKnown: true),
+            uuid
+        )
+        XCTAssertEqual(
+            DefaultSoundRestore.resolved(stored: "custom-\(uuid)", customIDs: [], backupKnown: false),
+            "custom-\(uuid)"
+        )
+        XCTAssertEqual(
+            DefaultSoundRestore.resolved(stored: "custom-\(uuid)", customIDs: [], backupKnown: true),
+            SoundCatalog.defaultID
+        )
+
+        let tone = CustomSound(id: uuid, displayName: "Budzik 1", filename: "\(uuid).caf")
+        XCTAssertEqual(SoundFiles.alarmKitName(for: "custom-\(uuid.lowercased())", customSounds: [tone]), "\(uuid).caf")
+        XCTAssertTrue(SharedAlarmTone.isImported("custom-\(uuid.lowercased())", customSounds: [tone]))
+        XCTAssertEqual(SharedAlarmTone.ringingFilename(soundID: uuid.lowercased(), customSounds: [tone]), "\(uuid).caf")
+        XCTAssertFalse(SharedAlarmTone.isImported(uuid, customSounds: []))
     }
 
     func testNapSessionStaysOutOfTheAlarmList() {

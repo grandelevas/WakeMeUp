@@ -2,6 +2,26 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-12",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "A new alarm starts with the ringtone you chose as the default alarm sound, including a ringtone you imported."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Nowy alarm zaczyna się od dzwonka, który wybrałeś jako domyślny dźwięk alarmu, także gdy jest to własny dzwonek."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-11",
       "changes": {
         "en": {

@@ -168,12 +168,12 @@ enum LaunchConfiguration {
 
 enum SoundFiles {
     static func previewURL(for soundID: String, customSounds: [CustomSound]) -> URL? {
-        if let custom = customSounds.first(where: { $0.id == soundID }) {
+        if let custom = customSound(soundID, in: customSounds) {
             guard let directory = try? librarySoundsDirectory() else { return nil }
             let url = directory.appendingPathComponent(custom.filename)
             return FileManager.default.fileExists(atPath: url.path) ? url : nil
         }
-        return bundledURL(id: soundID)
+        return bundledURL(id: DefaultAlarmSound.bundledID(soundID) ?? soundID)
     }
 
     static func bundledURL(id: String) -> URL? {
@@ -195,10 +195,11 @@ enum SoundFiles {
     /// AlarmKit `.named` and `UNNotificationSound` both need the filename,
     /// including its extension, in the app bundle root or in Library/Sounds.
     static func soundFilename(for soundID: String, customSounds: [CustomSound]) -> String {
-        if let custom = customSounds.first(where: { $0.id == soundID }) {
+        if let custom = customSound(soundID, in: customSounds) {
             return custom.filename
         }
-        return "\(soundID).\(SoundCatalog.fileExtension(for: soundID))"
+        let bundled = DefaultAlarmSound.bundledID(soundID) ?? soundID
+        return "\(bundled).\(SoundCatalog.fileExtension(for: bundled))"
     }
 
     static func alarmKitName(for soundID: String, customSounds: [CustomSound]) -> String {
@@ -211,9 +212,18 @@ enum SoundFiles {
 
     /// Voice messages are stored as m4a. The alarm plays the CAF copy beside that file.
     private static func ringingFilename(for soundID: String, customSounds: [CustomSound]) -> String {
-        if let custom = customSounds.first(where: { $0.id == soundID }) {
+        if let custom = customSound(soundID, in: customSounds) {
             return VoiceFiles.ringingFilename(stored: custom.filename)
         }
         return soundFilename(for: soundID, customSounds: customSounds)
+    }
+
+    /// The library row for this id. Letter case and a leading `custom-` still find the imported file.
+    private static func customSound(_ soundID: String, in customSounds: [CustomSound]) -> CustomSound? {
+        if let exact = customSounds.first(where: { $0.id == soundID }) { return exact }
+        guard let match = DefaultAlarmSound.libraryID(soundID, availableCustomIDs: Set(customSounds.map(\.id))) else {
+            return nil
+        }
+        return customSounds.first { $0.id == match }
     }
 }

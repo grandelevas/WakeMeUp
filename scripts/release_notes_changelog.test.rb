@@ -36,17 +36,21 @@ class ReleaseNotesChangelogTest < Minitest::Test
     document = JSON.parse(File.read(path))
     newest = ReleaseNotesChangelog.newest(document)
     assert_equal document["entries"].first, newest
-    assert_equal "2026-12-11", newest["date"]
+    assert_equal "2026-12-12", newest["date"]
     # Written on 9 December and stamped 13 December. It stays in the file, below the real days.
-    assert_equal "2026-12-13", document["entries"][3]["date"]
-    assert_equal "2026-12-10", document["entries"][1]["date"]
-    assert_equal "2026-12-09", document["entries"][2]["date"]
+    assert_equal "2026-12-13", document["entries"][4]["date"]
+    assert_equal "2026-12-11", document["entries"][1]["date"]
+    assert_equal "2026-12-10", document["entries"][2]["date"]
+    assert_equal "2026-12-09", document["entries"][3]["date"]
     polish = ReleaseNotesChangelog.for_file(path, "pl")
-    assert_includes polish, "Główne zmiany"
-    assert_includes polish, "Nowe funkcje"
-    assert_includes polish, "wyszukiwanie"
-    refute_includes polish, "Poprawki błędów"
-    ringtone = document["entries"][3]
+    assert_includes polish, "Poprawki błędów"
+    assert_includes polish, "domyślny"
+    assert_includes polish, "własny"
+    refute_includes polish, "Główne zmiany"
+    refute_includes polish, "Nowe funkcje"
+    search = document["entries"][1]
+    assert_includes search.dig("changes", "pl", "highlights").join(" "), "wyszukiwanie"
+    ringtone = document["entries"][4]
     assert_includes ringtone.dig("changes", "pl", "highlights").join(" "), "Twoje dzwonki zostają w telefonie"
   end
 end
