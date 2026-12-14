@@ -2,6 +2,26 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-15",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Tab titles are no longer hidden under the search field."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Tytuły kart nie chowają się już pod polem wyszukiwania."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-12",
       "changes": {
         "en": {

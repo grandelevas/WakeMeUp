@@ -1315,11 +1315,18 @@ final class ReleaseNotesTests: XCTestCase {
         let notes = ReleaseNotesDocument.bundled().newestFirst
         XCTAssertGreaterThanOrEqual(notes.count, 8)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("domyślny"))
-        XCTAssertTrue(polish.contains("własny"))
+        let english = notes.first?.bullets(for: "en").joined(separator: " ") ?? ""
+        XCTAssertTrue(polish.contains("Tytuły kart"))
+        XCTAssertTrue(polish.contains("wyszukiwania"))
+        XCTAssertTrue(english.contains("no longer hidden under the search field"))
         XCTAssertEqual(notes.first?.sections(for: "en").populated, [.fixes])
         XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.fixes])
-        guard let search = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("wyszukiwanie") }) else {
+        guard let defaults = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("domyślny") }) else {
+            XCTFail("Missing the default ringtone entry")
+            return
+        }
+        XCTAssertTrue(defaults.bullets(for: "pl").joined(separator: " ").contains("własny"))
+        guard let search = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("Stuknięcie wyniku") }) else {
             XCTFail("Missing the search entry")
             return
         }
@@ -1332,11 +1339,11 @@ final class ReleaseNotesTests: XCTestCase {
             return
         }
         XCTAssertGreaterThan(notes.firstIndex(of: ringtone) ?? -1, 0)
-        XCTAssertLessThan(notes[0].date, ringtone.date)
-        let english = notes.flatMap { $0.bullets(for: "en") }.joined(separator: " ")
-        XCTAssertTrue(english.contains("full screen"))
-        XCTAssertTrue(english.contains("Achievements"))
-        XCTAssertFalse(english.localizedCaseInsensitiveContains("Przypomnij"))
+        XCTAssertLessThan(defaults.date, ringtone.date)
+        let history = notes.flatMap { $0.bullets(for: "en") }.joined(separator: " ")
+        XCTAssertTrue(history.contains("full screen"))
+        XCTAssertTrue(history.contains("Achievements"))
+        XCTAssertFalse(history.localizedCaseInsensitiveContains("Przypomnij"))
     }
 
     func testSpokenRepeatsAnnounceTheirOwnClockTime() {
