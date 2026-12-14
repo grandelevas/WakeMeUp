@@ -28,10 +28,41 @@ extension AppTab {
         case .achievements: "app-search-achievements"
         }
     }
+
+    var tabButtonID: String {
+        switch self {
+        case .nap: "tab-button-nap"
+        case .alarms: "tab-button-alarms"
+        case .sharing: "tab-button-sharing"
+        case .calendar: "tab-button-calendar"
+        case .achievements: "tab-button-achievements"
+        }
+    }
+
+    /// Same key the tab already uses for `.navigationTitle`, so the back button and this row match.
+    var titleKey: String {
+        switch self {
+        case .nap: "nap.title"
+        case .alarms: "alarms.title"
+        case .sharing: "sharing.title"
+        case .calendar: "calendar.title"
+        case .achievements: "tab.achievements"
+        }
+    }
+
+    var titleAccessibilityID: String {
+        switch self {
+        case .nap: "tab-title-nap"
+        case .alarms: "tab-title-alarms"
+        case .sharing: "tab-title-sharing"
+        case .calendar: "tab-title-calendar"
+        case .achievements: "tab-title-achievements"
+        }
+    }
 }
 
 extension View {
-    /// Search field pinned under the navigation title. The tab's own layout stays put
+    /// Title and search field pinned under the toolbar buttons. The tab's own layout stays put
     /// until the person types.
     func appSearch(tab: AppTab) -> some View {
         modifier(AppSearchModifier(tab: tab))
@@ -49,8 +80,19 @@ private struct AppSearchModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scrollDismissesKeyboard(.interactively)
+            // iOS 26 draws a large title inside the scroll view. A top safe-area inset
+            // is laid out over that title, so at rest the title sits under the search chrome
+            // and only rubber-banding pulls it into view. Keep the system title inline — and
+            // out of the button row — and draw the full-width title in the inset, above the field.
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("\u{200B}")
+                        .accessibilityHidden(true)
+                }
+            }
             .safeAreaInset(edge: .top, spacing: 0) {
-                searchChrome
+                pinnedHeader
             }
             .navigationDestination(item: $settingsFocus) { focus in
                 SettingsView(focus: focus)
@@ -65,34 +107,20 @@ private struct AppSearchModifier: ViewModifier {
         AppSearch.results(query: query, localize: AppSearchLocalization.variants(for:))
     }
 
-    private var searchChrome: some View {
+    private var pinnedHeader: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("search.prompt", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
-                    .focused($focused)
-                    .accessibilityIdentifier(tab.searchFieldID)
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("search.clear")
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-
+            Text(LocalizedStringKey(tab.titleKey))
+                .font(.largeTitle.bold())
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 2)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier(tab.titleAccessibilityID)
+            searchField
             if !trimmedQuery.isEmpty {
                 Divider()
                 results
@@ -100,6 +128,35 @@ private struct AppSearchModifier: ViewModifier {
         }
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("search.prompt", text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($focused)
+                .accessibilityIdentifier(tab.searchFieldID)
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("search.clear")
+                .accessibilityIdentifier("app-search-clear")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
     }
 
     private var results: some View {

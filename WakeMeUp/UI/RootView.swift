@@ -250,6 +250,7 @@ private struct MainTabPager: View {
                     .padding(.bottom, 6)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(tab.tabButtonID)
                 .accessibilityAddTraits(selection == tab ? .isSelected : [])
             }
         }

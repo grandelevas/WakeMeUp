@@ -89,6 +89,8 @@ jobs:
       - name: Build and test
         run: |
           set -o pipefail
+          export WAKE_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/screenshots/tab-titles"
+          mkdir -p "${WAKE_SCREENSHOT_DIR}"
           xcodebuild test \
             -project WakeMeUp.xcodeproj \
             -scheme WakeMeUp \
@@ -100,7 +102,16 @@ jobs:
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM= \
-            ENABLE_DEBUG_DYLIB=NO
+            ENABLE_DEBUG_DYLIB=NO \
+            TEST_RUNNER_WAKE_SCREENSHOT_DIR="${WAKE_SCREENSHOT_DIR}"
+
+      - name: Upload tab title screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tab-title-screenshots
+          path: screenshots/tab-titles
+          if-no-files-found: ignore
 
       - name: Capture App Store screenshots
         run: bash scripts/ci-screenshots.sh
@@ -180,6 +191,8 @@ jobs:
         if: needs.build-and-test.result == 'cancelled'
         run: |
           set -o pipefail
+          export WAKE_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/screenshots/tab-titles"
+          mkdir -p "${WAKE_SCREENSHOT_DIR}"
           xcodebuild test \
             -project WakeMeUp.xcodeproj \
             -scheme WakeMeUp \
@@ -191,7 +204,16 @@ jobs:
             CODE_SIGNING_ALLOWED=YES \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM= \
-            ENABLE_DEBUG_DYLIB=NO
+            ENABLE_DEBUG_DYLIB=NO \
+            TEST_RUNNER_WAKE_SCREENSHOT_DIR="${WAKE_SCREENSHOT_DIR}"
+
+      - name: Upload tab title screenshots
+        if: always() && needs.build-and-test.result == 'cancelled'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tab-title-screenshots-macos-15
+          path: screenshots/tab-titles
+          if-no-files-found: ignore
 
       - name: Capture App Store screenshots
         if: needs.build-and-test.result == 'cancelled'
