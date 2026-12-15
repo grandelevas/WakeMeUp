@@ -173,7 +173,6 @@
 "sharing.push.generic" = "Someone set an alarm for you in Wakito. Open the app to turn it on.";
 "sharing.push.joined" = "%@ accepted your invite. You can set alarms for each other.";
 "sharing.cloudError" = "Could not create the iCloud invite.";
-"sharing.push.scheduled" = "%@ set an alarm for you at %@.";
 "sharing.wake.up" = "%@ is up (%@)";
 "sharing.wake.asleep" = "%@ is still asleep";
 "sharing.wake.rowUp" = "Up (%@)";
