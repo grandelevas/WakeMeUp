@@ -41,8 +41,7 @@ final class TabSearchTitleUITests: XCTestCase {
 
             let field = searchField(tab.fieldID, in: app)
             XCTAssertTrue(field.isHittable)
-            field.tap()
-            field.typeText("settings")
+            typeQuery("settings", into: field, in: app)
 
             let result = app.buttons["search-result-settings.home"]
             XCTAssertTrue(result.waitForExistence(timeout: 5), "No Settings result on \(tab.shotName). \(dump(app))")
@@ -58,8 +57,7 @@ final class TabSearchTitleUITests: XCTestCase {
 
         open(tabs[0], in: app)
         let alarmsField = searchField("app-search-alarms", in: app)
-        alarmsField.tap()
-        alarmsField.typeText("settings")
+        typeQuery("settings", into: alarmsField, in: app)
         let settingsResult = app.buttons["search-result-settings.home"]
         XCTAssertTrue(settingsResult.waitForExistence(timeout: 5))
         settingsResult.tap()
@@ -126,6 +124,28 @@ final class TabSearchTitleUITests: XCTestCase {
         let first = query.firstMatch
         guard first.waitForExistence(timeout: 3) else { return first }
         return onScreen(first, in: app)
+    }
+
+    /// A single tap often leaves the SwiftUI field without keyboard focus, and `typeText` then fails.
+    /// Tap again until the field reports focus, then type the whole query once.
+    private func typeQuery(_ text: String, into field: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let focused = NSPredicate(format: "hasKeyboardFocus == 1")
+        var ready = false
+        for attempt in 0..<4 {
+            if attempt == 0 {
+                field.tap()
+            } else {
+                field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            let expectation = XCTNSPredicateExpectation(predicate: focused, object: field)
+            if XCTWaiter.wait(for: [expectation], timeout: 2) == .completed {
+                ready = true
+                break
+            }
+        }
+        XCTAssertTrue(ready, "Search field did not take keyboard focus. \(dump(app))", file: file, line: line)
+        guard ready else { return }
+        field.typeText(text)
     }
 
     private func dismissKeyboard(in app: XCUIApplication) {
