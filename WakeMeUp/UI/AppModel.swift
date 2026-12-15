@@ -1195,8 +1195,9 @@ final class AppModel {
                         alarm = OneTimeAlarmExpiry.stamped(alarm, now: .now, calendar: .current)
                         command.alarm = alarm
                     }
-                    if (command.action == .upsert || command.action == .triggerNow), let alarm = command.alarm {
-                        notices.append(RemoteAlarmNotice.text(sender: PersonName.senderName(command: command, grant: updated), schedule: alarm.schedule))
+                    // A received alarm stays quiet. The lines below still store it and acknowledge delivery.
+                    if let banner = RemoteAlarmNotice.banner(action: command.action) {
+                        notices.append(banner)
                     }
                     let alarmID = command.alarm?.id ?? command.alarmID
                     let onPhone = alarmID.map { alreadyOnPhone.contains($0) } ?? false

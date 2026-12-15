@@ -540,14 +540,77 @@ final class LocalAchievementTests: XCTestCase {
 }
 
 final class RemoteAlarmNoticeTests: XCTestCase {
-    func testNoticeNamesTheSenderAndTheTime() {
-        let text = RemoteAlarmNotice.text(
-            sender: "Ola",
-            schedule: .wallClock(hour: 6, minute: 30, repeatDays: [])
+    func testASharedAlarmArrivesWithoutANotification() {
+        for action in [RemoteAction.upsert, .triggerNow, .cancel, .setEnabled, .offerSound] {
+            XCTAssertNil(RemoteAlarmNotice.banner(action: action))
+        }
+    }
+
+    func testTheAlarmIsStillStoredWhenTheBannerIsSilent() throws {
+        let sender = Participant(id: UUID(), displayName: "Mateusz")
+        let recipient = Participant(id: UUID(), displayName: "Ola")
+        let grant = ShareGrant(
+            id: UUID(),
+            inviteCode: "https://www.icloud.com/share/out",
+            secret: "s",
+            owner: sender,
+            grantee: recipient,
+            state: .active,
+            createdAt: .now,
+            cloudKitRootRecordName: "grant",
+            cloudKitZoneName: "WakeMeUp",
+            cloudKitOwnerName: "_sender"
         )
-        let parts = ClockFormat.parts(hour: 6, minute: 30, locale: .current, timeZone: .current)
-        XCTAssertTrue(text.contains("Ola"))
-        XCTAssertTrue(text.contains(parts.time))
+        let alarm = Alarm(
+            id: UUID(),
+            schedule: .wallClock(hour: 6, minute: 30, repeatDays: []),
+            label: "Morning",
+            soundID: "classic",
+            snoozeEnabled: true,
+            snoozeMinutes: 9,
+            isEnabled: true,
+            groupID: nil,
+            songLink: nil,
+            origin: .local,
+            resumeWhenGroupEnables: nil
+        )
+        for action in [RemoteAction.upsert, .triggerNow] {
+            var library = AlarmLibrary()
+            let command = RemoteAlarmCommand(
+                id: UUID(),
+                grantID: grant.id,
+                senderID: sender.id,
+                recipientID: recipient.id,
+                action: action,
+                createdAt: .now,
+                alarm: alarm,
+                alarmID: alarm.id,
+                enabled: true
+            )
+            XCTAssertNil(RemoteAlarmNotice.banner(action: command.action))
+            try RemoteCommandApplier.apply(command: command, grant: grant, library: &library)
+            XCTAssertEqual(library.alarms.map(\.id), [alarm.id])
+            XCTAssertTrue(library.alarms[0].origin.isOwned(by: sender.id))
+            if action == .triggerNow {
+                XCTAssertTrue(library.alarms[0].isEnabled)
+            }
+        }
+    }
+
+    func testJoiningARingtoneAndAWakeReportStillNotify() {
+        let joined = String(format: String(localized: "sharing.push.joined"), "Ola")
+        XCTAssertTrue(joined.contains("Ola"))
+        let ringtone = SharedRingtone.notice(sender: "Ola", soundName: "Budzik")
+        XCTAssertTrue(ringtone.contains("Ola"))
+        XCTAssertTrue(ringtone.contains("Budzik"))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let at = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15, hour: 6, minute: 30))!
+        let up = WakeStatusNotice.text(name: "Ola", status: .up, at: at, calendar: calendar)
+        let asleep = WakeStatusNotice.text(name: "Ola", status: .asleep, at: at, calendar: calendar)
+        XCTAssertTrue(up.contains("Ola"))
+        XCTAssertTrue(asleep.contains("Ola"))
+        XCTAssertNotEqual(up, asleep)
     }
 }
 
@@ -1316,11 +1379,17 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(notes.count, 8)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
         let english = notes.first?.bullets(for: "en").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("Tytuły kart"))
-        XCTAssertTrue(polish.contains("wyszukiwania"))
-        XCTAssertTrue(english.contains("no longer hidden under the search field"))
+        XCTAssertTrue(polish.contains("po cichu"))
+        XCTAssertTrue(polish.contains("bez powiadomienia"))
+        XCTAssertTrue(english.contains("without a notification"))
         XCTAssertEqual(notes.first?.sections(for: "en").populated, [.fixes])
         XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.fixes])
+        guard let titles = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("Tytuły kart") }) else {
+            XCTFail("Missing the tab title entry")
+            return
+        }
+        XCTAssertTrue(titles.bullets(for: "en").joined(separator: " ").contains("no longer hidden under the search field"))
+        XCTAssertGreaterThan(notes.firstIndex(of: titles) ?? -1, 0)
         guard let defaults = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("domyślny") }) else {
             XCTFail("Missing the default ringtone entry")
             return
@@ -2450,9 +2519,7 @@ final class MutualInviteTests: XCTestCase {
         var mateuszOnHerShare = fromOwner
         mateuszOnHerShare.senderName = nil
         XCTAssertEqual(PersonName.senderName(command: mateuszOnHerShare, grant: returning), "Mateusz")
-        let notice = RemoteAlarmNotice.text(sender: "Mateusz", schedule: .wallClock(hour: 6, minute: 30, repeatDays: []))
-        XCTAssertTrue(notice.contains("Mateusz"))
-        XCTAssertFalse(notice.contains("Akhila"))
+        XCTAssertNil(RemoteAlarmNotice.banner(action: .upsert))
     }
 
     func testOneAcceptanceCreatesTheReturnShareAndTheInviterAcceptsItOnce() {

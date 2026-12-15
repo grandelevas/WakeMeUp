@@ -8,6 +8,26 @@
           "highlights": [],
           "features": [],
           "fixes": [
+            "An alarm sent in Sharing now shows up quietly, without a notification."
+          ]
+        },
+        "pl": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
+            "Alarm przysłany we Współpracy pojawia się teraz po cichu, bez powiadomienia."
+          ]
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-15",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [],
+          "fixes": [
             "Tab titles are no longer hidden under the search field."
           ]
         },

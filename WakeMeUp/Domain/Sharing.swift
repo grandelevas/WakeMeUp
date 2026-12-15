@@ -1514,17 +1514,14 @@ enum SentAlarmEdit {
 }
 
 enum RemoteAlarmNotice {
-    /// Visible text after a remote alarm is stored, for example "Ola ustawił Ci budzik na 6:30".
-    static func text(sender: String, schedule: AlarmSchedule) -> String {
-        let parts = ClockFormat.parts(
-            hour: schedule.hour,
-            minute: schedule.minute,
-            locale: .current,
-            timeZone: .current
-        )
-        let time = parts.period.isEmpty ? parts.time : "\(parts.time) \(parts.period)"
-        let name = sender.isEmpty ? String(localized: "sharing.someone") : sender
-        return String(format: String(localized: "sharing.push.scheduled"), name, time)
+    /// A shared alarm is stored, scheduled, and acknowledged without a banner.
+    /// Send, resend, edit, and wake now stay quiet, and so do cancel and the on/off switch.
+    /// Someone joining, a ringtone offer, and a wake-status report use their own notices.
+    static func banner(action: RemoteAction) -> String? {
+        switch action {
+        case .upsert, .triggerNow, .cancel, .setEnabled, .offerSound:
+            return nil
+        }
     }
 }
 

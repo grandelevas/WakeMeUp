@@ -37,24 +37,28 @@ class ReleaseNotesChangelogTest < Minitest::Test
     newest = ReleaseNotesChangelog.newest(document)
     assert_equal document["entries"].first, newest
     assert_equal "2026-12-15", newest["date"]
-    assert_equal "2026-12-12", document["entries"][1]["date"]
-    assert_equal "2026-12-11", document["entries"][2]["date"]
-    assert_equal "2026-12-10", document["entries"][3]["date"]
-    assert_equal "2026-12-09", document["entries"][4]["date"]
+    assert_equal "2026-12-15", document["entries"][1]["date"]
+    assert_equal "2026-12-12", document["entries"][2]["date"]
+    assert_equal "2026-12-11", document["entries"][3]["date"]
+    assert_equal "2026-12-10", document["entries"][4]["date"]
+    assert_equal "2026-12-09", document["entries"][5]["date"]
     # Written on 9 December and stamped 13 December. It stays in the file, below the real days.
-    assert_equal "2026-12-13", document["entries"][5]["date"]
+    assert_equal "2026-12-13", document["entries"][6]["date"]
     polish = ReleaseNotesChangelog.for_file(path, "pl")
     assert_includes polish, "Poprawki błędów"
-    assert_includes polish, "Tytuły kart"
-    assert_includes polish, "wyszukiwania"
+    assert_includes polish, "po cichu"
+    assert_includes polish, "bez powiadomienia"
     refute_includes polish, "Główne zmiany"
     refute_includes polish, "Nowe funkcje"
-    defaults = document["entries"][1]
+    titles = document["entries"][1]
+    assert_includes titles.dig("changes", "pl", "fixes").join(" "), "Tytuły kart"
+    assert_includes titles.dig("changes", "pl", "fixes").join(" "), "wyszukiwania"
+    defaults = document["entries"][2]
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "domyślny"
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "własny"
-    search = document["entries"][2]
+    search = document["entries"][3]
     assert_includes search.dig("changes", "pl", "highlights").join(" "), "wyszukiwanie"
-    ringtone = document["entries"][5]
+    ringtone = document["entries"][6]
     assert_includes ringtone.dig("changes", "pl", "highlights").join(" "), "Twoje dzwonki zostają w telefonie"
   end
 end

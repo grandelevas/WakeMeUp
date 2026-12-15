@@ -45,13 +45,22 @@ jobs:
   # file's timeout-minutes: the job never started, so 60 minutes had not elapsed.
   # timeout-minutes below covers the run after a runner is assigned. If the
   # macos-26 job is cancelled before it starts, the macos-15 job runs instead.
+  # A queued cancel does not leave needs.build-and-test.result as cancelled for
+  # the fallback steps, so those steps key off this output. It is set only after
+  # a runner has actually started the job.
   # cancel-in-progress above only cancels a queued job when a newer run uses
   # the same ref.
   build-and-test:
     name: Build and test (iOS Simulator)
     runs-on: macos-26
     timeout-minutes: 120
+    outputs:
+      started: ${{ steps.mark.outputs.started }}
     steps:
+      - name: Mark the simulator job as started
+        id: mark
+        run: echo "started=true" >> "$GITHUB_OUTPUT"
+
       - name: Check out
         uses: actions/checkout@v4
 
@@ -135,23 +144,23 @@ jobs:
   build-and-test-fallback:
     name: Build and test (iOS Simulator, macos-15)
     needs: build-and-test
-    # A job-level `if: result == cancelled` is skipped when the needed job is
-    # cancelled (GitHub adds an implicit success check). always() lets the job
-    # start; each step runs only when macos-26 was cancelled.
+    # always() lets this job start after a cancelled macos-26 job. Each step
+    # also needs always(): a bare comparison gets an implicit success() check
+    # and is skipped. Run the steps only when macos-26 never reached a runner.
     if: always()
     runs-on: macos-15
     timeout-minutes: 120
     steps:
       - name: Check out
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         uses: actions/checkout@v4
 
       - name: security import accepts the legacy p12
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: ruby scripts/check-macos-p12-import.rb
 
       - name: Select Xcode
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: |
           set -euo pipefail
           if [ -d /Applications/Xcode_26.6.app ]; then
@@ -171,16 +180,16 @@ jobs:
           xcodebuild -showsdks | grep -i simulator || true
 
       - name: Install XcodeGen
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: brew install xcodegen
 
       - name: Generate the Xcode project
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: xcodegen generate
 
       - name: Choose a simulator
         id: sim
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: |
           set -euo pipefail
           UDID="$(python3 scripts/select-simulator.py)"
@@ -188,7 +197,7 @@ jobs:
           echo "Using simulator ${UDID}"
 
       - name: Build and test
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: |
           set -o pipefail
           export WAKE_SCREENSHOT_DIR="${GITHUB_WORKSPACE}/screenshots/tab-titles"
@@ -208,7 +217,7 @@ jobs:
             TEST_RUNNER_WAKE_SCREENSHOT_DIR="${WAKE_SCREENSHOT_DIR}"
 
       - name: Upload tab title screenshots
-        if: always() && needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: tab-title-screenshots-macos-15
@@ -216,11 +225,11 @@ jobs:
           if-no-files-found: ignore
 
       - name: Capture App Store screenshots
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         run: bash scripts/ci-screenshots.sh
 
       - name: Upload App Store screenshots
-        if: needs.build-and-test.result == 'cancelled'
+        if: always() && needs.build-and-test.outputs.started != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: appstore-screenshots-macos-15
@@ -228,7 +237,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload test results
-        if: failure() && needs.build-and-test.result == 'cancelled'
+        if: failure() && needs.build-and-test.outputs.started != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: test-results-macos-15
