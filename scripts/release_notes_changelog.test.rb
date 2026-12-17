@@ -38,36 +38,41 @@ class ReleaseNotesChangelogTest < Minitest::Test
     assert_equal document["entries"].first, newest
     assert_equal "2026-12-17", newest["date"]
     assert_equal "2026-12-17", document["entries"][1]["date"]
-    assert_equal "2026-12-15", document["entries"][2]["date"]
+    assert_equal "2026-12-17", document["entries"][2]["date"]
     assert_equal "2026-12-15", document["entries"][3]["date"]
-    assert_equal "2026-12-12", document["entries"][4]["date"]
-    assert_equal "2026-12-11", document["entries"][5]["date"]
-    assert_equal "2026-12-10", document["entries"][6]["date"]
-    assert_equal "2026-12-09", document["entries"][7]["date"]
+    assert_equal "2026-12-15", document["entries"][4]["date"]
+    assert_equal "2026-12-12", document["entries"][5]["date"]
+    assert_equal "2026-12-11", document["entries"][6]["date"]
+    assert_equal "2026-12-10", document["entries"][7]["date"]
+    assert_equal "2026-12-09", document["entries"][8]["date"]
     # Written on 9 December and stamped 13 December. It stays in the file, below the real days.
-    assert_equal "2026-12-13", document["entries"][8]["date"]
+    assert_equal "2026-12-13", document["entries"][9]["date"]
     polish = ReleaseNotesChangelog.for_file(path, "pl")
     assert_includes polish, "Nowe funkcje"
-    assert_includes polish, "polecany"
-    assert_includes polish, "100 000"
-    assert_includes polish, "12 EUR"
-    assert_includes polish, "3 EUR"
+    assert_includes polish, "stała cena 3 € rocznie na zawsze"
+    refute_includes polish, "zablokowane"
     refute_includes polish, "Główne zmiany"
     refute_includes polish, "Poprawki błędów"
-    introduced = document["entries"][1]
+    recommended = document["entries"][1]
+    recommended_polish = recommended.dig("changes", "pl", "features").join(" ")
+    assert_includes recommended_polish, "polecany"
+    assert_includes recommended_polish, "100 000"
+    assert_includes recommended_polish, "12 EUR"
+    assert_includes recommended_polish, "3 EUR"
+    introduced = document["entries"][2]
     assert_includes introduced.dig("changes", "pl", "features").join(" "), "Subskrypcja"
-    quiet = document["entries"][2]
+    quiet = document["entries"][3]
     assert_includes quiet.dig("changes", "pl", "fixes").join(" "), "po cichu"
     assert_includes quiet.dig("changes", "pl", "fixes").join(" "), "bez powiadomienia"
-    titles = document["entries"][3]
+    titles = document["entries"][4]
     assert_includes titles.dig("changes", "pl", "fixes").join(" "), "Tytuły kart"
     assert_includes titles.dig("changes", "pl", "fixes").join(" "), "wyszukiwania"
-    defaults = document["entries"][4]
+    defaults = document["entries"][5]
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "domyślny"
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "własny"
-    search = document["entries"][5]
+    search = document["entries"][6]
     assert_includes search.dig("changes", "pl", "highlights").join(" "), "wyszukiwanie"
-    ringtone = document["entries"][8]
+    ringtone = document["entries"][9]
     assert_includes ringtone.dig("changes", "pl", "highlights").join(" "), "Twoje dzwonki zostają w telefonie"
   end
 end

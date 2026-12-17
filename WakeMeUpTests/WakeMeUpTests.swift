@@ -1376,19 +1376,30 @@ final class ReleaseNotesTests: XCTestCase {
 
     func testBundledHistoryStartsWithTheLatestChange() {
         let notes = ReleaseNotesDocument.bundled().newestFirst
-        XCTAssertGreaterThanOrEqual(notes.count, 8)
+        XCTAssertGreaterThanOrEqual(notes.count, 9)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
         let english = notes.first?.bullets(for: "en").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("polecany"))
-        XCTAssertTrue(polish.contains("100 000"))
-        XCTAssertTrue(polish.contains("12 EUR"))
-        XCTAssertTrue(polish.contains("3 EUR"))
-        XCTAssertTrue(english.contains("recommended"))
-        XCTAssertTrue(english.contains("100,000"))
-        XCTAssertTrue(english.contains("12 EUR"))
-        XCTAssertTrue(english.contains("3 EUR"))
+        XCTAssertTrue(polish.contains("stała cena 3 € rocznie na zawsze"))
+        XCTAssertFalse(polish.localizedCaseInsensitiveContains("zablokowan"))
+        XCTAssertTrue(english.localizedCaseInsensitiveContains("Polish"))
+        XCTAssertTrue(english.contains("clearer"))
+        XCTAssertTrue(english.contains("early yearly"))
         XCTAssertEqual(notes.first?.sections(for: "en").populated, [.features])
         XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.features])
+        guard let recommended = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("polecany") }) else {
+            XCTFail("Missing the recommended yearly plan entry")
+            return
+        }
+        XCTAssertGreaterThan(notes.firstIndex(of: recommended) ?? -1, 0)
+        let recommendedPolish = recommended.bullets(for: "pl").joined(separator: " ")
+        let recommendedEnglish = recommended.bullets(for: "en").joined(separator: " ")
+        XCTAssertTrue(recommendedPolish.contains("100 000"))
+        XCTAssertTrue(recommendedPolish.contains("12 EUR"))
+        XCTAssertTrue(recommendedPolish.contains("3 EUR"))
+        XCTAssertTrue(recommendedEnglish.contains("recommended"))
+        XCTAssertTrue(recommendedEnglish.contains("100,000"))
+        XCTAssertTrue(recommendedEnglish.contains("12 EUR"))
+        XCTAssertTrue(recommendedEnglish.contains("3 EUR"))
         guard let introduced = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("W Ustawieniach jest Subskrypcja") }) else {
             XCTFail("Missing the subscription introduction entry")
             return
