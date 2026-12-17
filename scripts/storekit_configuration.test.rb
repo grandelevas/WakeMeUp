@@ -39,6 +39,18 @@ class StoreKitConfigurationTest < Minitest::Test
       locales = item.fetch("localizations").map { |row| row.fetch("locale") }
       assert_includes locales, "en_US"
       assert_includes locales, "pl_PL"
+      item.fetch("localizations").each do |row|
+        assert_operator row.fetch("displayName").length, :<=, 30, row.fetch("locale")
+      end
+    end
+    early = subscriptions.find { |item| item.fetch("productID") == EARLY }
+    descriptions = early.fetch("localizations").to_h { |row| [row.fetch("locale"), row.fetch("description")] }
+    assert_includes descriptions.fetch("en_US"), "100,000"
+    assert_includes descriptions.fetch("en_US"), "3 €"
+    assert_includes descriptions.fetch("pl_PL"), "100 000"
+    assert_includes descriptions.fetch("pl_PL"), "3 €"
+    descriptions.each_value do |text|
+      assert_operator text.length, :<=, 45, text
     end
     assert_includes swift, EARLY
     assert_includes swift, YEARLY

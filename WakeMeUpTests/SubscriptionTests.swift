@@ -27,8 +27,10 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(presentation.offers.map(\.period), [.year(1), .year(1), .month(1)])
         XCTAssertEqual(presentation.offers.map(\.trialDays), [7, 7, 7])
         XCTAssertEqual(presentation.offers.map(\.isEarlyOffer), [true, false, false])
+        XCTAssertEqual(presentation.offers.map(\.isRecommended), [false, true, false])
         XCTAssertTrue(presentation.offers.allSatisfy(\.isPreview))
-        XCTAssertEqual(SubscriptionCatalog.preferredProductID(in: presentation.offers), SubscriptionCatalog.earlyAnnualID)
+        XCTAssertEqual(SubscriptionCatalog.preferredProductID(in: presentation.offers), SubscriptionCatalog.standardAnnualID)
+        XCTAssertEqual(SubscriptionCatalog.earlyOfferUserCap, 100_000)
     }
 
     func testUnknownProductsStayOnThePreview() {
@@ -61,9 +63,31 @@ final class SubscriptionTests: XCTestCase {
         XCTAssertEqual(presentation.offers[0].displayPrice, "2,99 €")
         XCTAssertEqual(presentation.offers[0].trialDays, 7)
         XCTAssertTrue(presentation.offers[0].isEarlyOffer)
+        XCTAssertFalse(presentation.offers[0].isRecommended)
+        XCTAssertFalse(presentation.offers[1].isRecommended)
         XCTAssertNil(presentation.offers[1].trialDays)
         XCTAssertFalse(presentation.offers[1].isPreview)
         XCTAssertEqual(SubscriptionCatalog.preferredProductID(in: presentation.offers), SubscriptionCatalog.earlyAnnualID)
+    }
+
+    func testStandardAnnualIsRecommendedAndSelectedWhenItIsOffered() {
+        let presentation = SubscriptionCatalog.presentation(loaded: livePlans)
+        XCTAssertEqual(presentation.catalog, .ready)
+        XCTAssertEqual(presentation.offers.map(\.kind), [.earlyAnnual, .standardAnnual, .monthly])
+        XCTAssertEqual(presentation.offers.map(\.isRecommended), [false, true, false])
+        XCTAssertEqual(presentation.offers.map(\.isEarlyOffer), [true, false, false])
+        XCTAssertEqual(
+            SubscriptionCatalog.preferredProductID(in: presentation.offers),
+            SubscriptionCatalog.standardAnnualID
+        )
+        let withoutStandard = SubscriptionCatalog.presentation(loaded: [
+            livePlans[0],
+            livePlans[2]
+        ])
+        XCTAssertEqual(
+            SubscriptionCatalog.preferredProductID(in: withoutStandard.offers),
+            SubscriptionCatalog.earlyAnnualID
+        )
     }
 
     func testDisablingTheEarlyPlanLeavesTheYearAndTheMonth() {
@@ -83,7 +107,23 @@ final class SubscriptionTests: XCTestCase {
         ])
         XCTAssertEqual(presentation.offers.map(\.kind), [.standardAnnual, .monthly])
         XCTAssertFalse(presentation.offers.contains(where: \.isEarlyOffer))
+        XCTAssertEqual(presentation.offers.map(\.isRecommended), [true, false])
         XCTAssertEqual(SubscriptionCatalog.preferredProductID(in: presentation.offers), SubscriptionCatalog.standardAnnualID)
+        let stillHiddenBelowTheCap = SubscriptionCatalog.presentation(loaded: [
+            LoadedSubscriptionProduct(
+                productID: SubscriptionCatalog.standardAnnualID,
+                displayPrice: "12,00 €",
+                period: .year(1),
+                introductoryTrialDays: 7
+            ),
+            LoadedSubscriptionProduct(
+                productID: SubscriptionCatalog.monthlyID,
+                displayPrice: "3,00 €",
+                period: .month(1),
+                introductoryTrialDays: 7
+            )
+        ], userCount: 1_000)
+        XCTAssertEqual(stillHiddenBelowTheCap.offers.map(\.kind), [.standardAnnual, .monthly])
         XCTAssertEqual(SubscriptionPriceCopy.formatKey(for: .year(1)), "subscription.price.year")
         XCTAssertEqual(SubscriptionPriceCopy.formatKey(for: .month(1)), "subscription.price.month")
         XCTAssertEqual(SubscriptionPriceCopy.formatKey(for: .year(2)), "subscription.price.generic")
@@ -100,7 +140,84 @@ final class SubscriptionTests: XCTestCase {
         ])
         XCTAssertEqual(presentation.catalog, .ready)
         XCTAssertEqual(presentation.offers.map(\.kind), [.monthly])
+        XCTAssertFalse(presentation.offers[0].isRecommended)
         XCTAssertEqual(SubscriptionCatalog.preferredProductID(in: presentation.offers), SubscriptionCatalog.monthlyID)
+    }
+
+    func testEarlyPlanStaysBelowTheCapAndWhenTheCountHasNotLoaded() {
+        XCTAssertTrue(SubscriptionCatalog.earlyOfferIsOpen(userCount: nil))
+        XCTAssertTrue(SubscriptionCatalog.earlyOfferIsOpen(userCount: 0))
+        XCTAssertTrue(SubscriptionCatalog.earlyOfferIsOpen(userCount: 99_999))
+        XCTAssertFalse(SubscriptionCatalog.earlyOfferIsOpen(userCount: 100_000))
+        XCTAssertFalse(SubscriptionCatalog.earlyOfferIsOpen(userCount: 100_001))
+
+        let counts: [Int?] = [nil, 0, 99_999]
+        for userCount in counts {
+            let presentation = SubscriptionCatalog.presentation(loaded: livePlans, userCount: userCount)
+            XCTAssertEqual(
+                presentation.offers.map(\.kind),
+                [.earlyAnnual, .standardAnnual, .monthly],
+                "userCount \(String(describing: userCount))"
+            )
+            XCTAssertTrue(presentation.offers.contains { $0.kind == .earlyAnnual && $0.isEarlyOffer && !$0.isRecommended })
+        }
+
+        let preview = SubscriptionCatalog.presentation(loaded: [], userCount: nil)
+        XCTAssertEqual(preview.offers.map(\.kind), [.earlyAnnual, .standardAnnual, .monthly])
+    }
+
+    func testEarlyPlanHidesAtTheCapAndAnExistingSubscriptionStillUnlocks() {
+        let presentation = SubscriptionCatalog.presentation(loaded: livePlans, userCount: 100_000)
+        XCTAssertEqual(presentation.catalog, .ready)
+        XCTAssertEqual(presentation.offers.map(\.kind), [.standardAnnual, .monthly])
+        XCTAssertFalse(presentation.offers.contains { $0.productID == SubscriptionCatalog.earlyAnnualID })
+        XCTAssertEqual(
+            SubscriptionCatalog.preferredProductID(in: presentation.offers),
+            SubscriptionCatalog.standardAnnualID
+        )
+        XCTAssertTrue(SubscriptionCatalog.offeredProductIDs.contains(SubscriptionCatalog.earlyAnnualID))
+
+        let above = SubscriptionCatalog.presentation(loaded: livePlans, userCount: 250_000)
+        XCTAssertEqual(above.offers.map(\.kind), [.standardAnnual, .monthly])
+
+        let preview = SubscriptionCatalog.presentation(loaded: [], userCount: 100_000)
+        XCTAssertEqual(preview.catalog, .unconfigured)
+        XCTAssertTrue(preview.isPreview)
+        XCTAssertEqual(preview.offers.map(\.kind), [.standardAnnual, .monthly])
+        XCTAssertEqual(
+            SubscriptionCatalog.preferredProductID(in: preview.offers),
+            SubscriptionCatalog.standardAnnualID
+        )
+
+        let onlyEarly = SubscriptionCatalog.presentation(loaded: [livePlans[0]], userCount: 100_000)
+        XCTAssertEqual(onlyEarly.catalog, .unconfigured)
+        XCTAssertEqual(onlyEarly.offers.map(\.kind), [.standardAnnual, .monthly])
+        XCTAssertEqual(
+            SubscriptionGate.decision(catalog: onlyEarly.catalog, entitlement: .inactive, demoMode: false),
+            .unlocked
+        )
+
+        let trial = facts(
+            productID: SubscriptionCatalog.earlyAnnualID,
+            expiration: now.addingTimeInterval(20 * 86_400),
+            payment: .freeTrial,
+            introductory: true
+        )
+        let entitlement = SubscriptionEntitlementEvaluator.evaluate(
+            transactions: [trial],
+            offeredProductIDs: Set(SubscriptionCatalog.offeredProductIDs),
+            now: now
+        )
+        guard case .active(let access) = entitlement else {
+            XCTFail("An early subscription still unlocks after its card is hidden")
+            return
+        }
+        XCTAssertEqual(access.productID, SubscriptionCatalog.earlyAnnualID)
+        XCTAssertTrue(access.isIntroductoryTrial)
+        XCTAssertEqual(
+            SubscriptionGate.decision(catalog: presentation.catalog, entitlement: entitlement, demoMode: false),
+            .unlocked
+        )
     }
 
     func testGateStaysOpenUntilALiveCatalogSaysThePersonIsNotSubscribed() {
@@ -304,6 +421,29 @@ final class SubscriptionTests: XCTestCase {
             SubscriptionLegal.manageSubscriptionsURL.absoluteString,
             "https://apps.apple.com/account/subscriptions"
         )
+    }
+
+    private var livePlans: [LoadedSubscriptionProduct] {
+        [
+            LoadedSubscriptionProduct(
+                productID: SubscriptionCatalog.earlyAnnualID,
+                displayPrice: "3,00 €",
+                period: .year(1),
+                introductoryTrialDays: 7
+            ),
+            LoadedSubscriptionProduct(
+                productID: SubscriptionCatalog.standardAnnualID,
+                displayPrice: "12,00 €",
+                period: .year(1),
+                introductoryTrialDays: 7
+            ),
+            LoadedSubscriptionProduct(
+                productID: SubscriptionCatalog.monthlyID,
+                displayPrice: "3,00 €",
+                period: .month(1),
+                introductoryTrialDays: 7
+            )
+        ]
     }
 
     private func facts(

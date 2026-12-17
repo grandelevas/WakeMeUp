@@ -49,12 +49,12 @@
           },
           "localizations" : [
             {
-              "description" : "A year of Wakito for the first 100,000 people, after a 7-day free trial.",
+              "description" : "First 100,000: 3 €/year while subscribed.",
               "displayName" : "Early yearly",
               "locale" : "en_US"
             },
             {
-              "description" : "Rok Wakito dla pierwszych 100 000 osób, po 7 dniach za darmo.",
+              "description" : "100 000: 3 €, póki subskrypcja trwa.",
               "displayName" : "Wczesny plan roczny",
               "locale" : "pl_PL"
             }

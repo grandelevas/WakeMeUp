@@ -114,8 +114,13 @@ final class SubscriptionStore {
     }
 
     private func reload() async {
-        let loaded = await Self.loadProducts()
-        let read = await Self.readEntitlements()
+        async let loadedTask = Self.loadProducts()
+        async let readTask = Self.readEntitlements()
+        async let communityTask = AchievementsContentStore.communityCount(urlString: AppConfig.communityCountURL)
+        let loaded = await loadedTask
+        let read = await readTask
+        let community = await communityTask
+        let userCount = community?.userCount
         let mapped: [LoadedSubscriptionProduct]
         switch loaded {
         case .failed:
@@ -125,7 +130,7 @@ final class SubscriptionStore {
             products = found
             mapped = await Self.map(found)
         }
-        let presentation = SubscriptionCatalog.presentation(loaded: mapped)
+        let presentation = SubscriptionCatalog.presentation(loaded: mapped, userCount: userCount)
         offers = presentation.offers
         isPreview = presentation.isPreview
         catalog = presentation.catalog
