@@ -110,7 +110,7 @@ final class SubscriptionStore {
                 // The system sheet can fail before products exist. The subscriptions page still opens.
             }
         }
-        UIApplication.shared.open(SubscriptionLegal.manageSubscriptionsURL)
+        await UIApplication.shared.open(SubscriptionLegal.manageSubscriptionsURL)
     }
 
     private func reload() async {
@@ -253,7 +253,7 @@ extension SubscriptionTransactionFacts {
             case .freeTrial: payment = .freeTrial
             case .payUpFront: payment = .payUpFront
             case .payAsYouGo: payment = .payAsYouGo
-            @unknown default: payment = .other
+            default: payment = .other
             }
         } else {
             payment = nil
