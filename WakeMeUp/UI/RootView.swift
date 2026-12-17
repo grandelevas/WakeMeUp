@@ -3,8 +3,10 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(SubscriptionStore.self) private var subscriptions
     @State private var whatsNew: ReleaseNote?
     @State private var showWelcome = false
+    @State private var welcomeResolved = false
     @State private var showErrorDetail = false
     @State private var errorDetail = ""
 
@@ -19,6 +21,11 @@ struct RootView: View {
         .fullScreenCover(item: demoEditor) { draft in
             AlarmEditorView(draft: draft)
                 .readableWidth()
+        }
+        .fullScreenCover(isPresented: paywallPresented) {
+            NavigationStack {
+                SubscriptionView(isGate: true)
+            }
         }
         .fullScreenCover(item: ringingAlarm) { alarm in
             RingingView(alarm: alarm)
@@ -84,13 +91,16 @@ struct RootView: View {
             model.reconcileRingingWithSystem()
             Task { await model.reconcileScheduledAlarms() }
             Task { await model.refreshRemote() }
+            Task { await subscriptions.refresh() }
         }
         .task { await model.start() }
+        .task { await subscriptions.start() }
         .task {
             showWelcome = OnboardingStore.shouldShowWelcome(
                 demo: model.suppressPermissionBanner,
                 defaults: .standard
             )
+            welcomeResolved = true
             if !showWelcome {
                 presentWhatsNewIfNeeded()
             }
@@ -136,6 +146,21 @@ struct RootView: View {
         Binding(
             get: { model.videoMessageURL != nil },
             set: { if !$0 { model.playingVideoFileID = nil } }
+        )
+    }
+
+    /// Missing products, a receipt that is still loading, and demo launches stay
+    /// unlocked. The ringing cover is applied after this one, and this binding
+    /// also drops while an alarm is on screen.
+    private var paywallPresented: Binding<Bool> {
+        Binding(
+            get: {
+                welcomeResolved
+                    && !showWelcome
+                    && model.ringingAlarm == nil
+                    && subscriptions.gate == .presentPaymentScreen
+            },
+            set: { _ in }
         )
     }
 

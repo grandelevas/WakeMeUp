@@ -4,6 +4,7 @@ import UIKit
 struct SettingsView: View {
     var focus: SettingsFocus? = nil
     @Environment(AppModel.self) private var model
+    @Environment(SubscriptionStore.self) private var subscriptions
     @Environment(AppearanceSettings.self) private var appearance
     @Environment(\.appAccent) private var appAccent
     @State private var alarmSoundPreview = SoundPreviewPlayer()
@@ -38,6 +39,8 @@ struct SettingsView: View {
                 }
             }
             .id(SettingsSection.appInfo)
+            subscriptionSection
+                .id(SettingsSection.subscription)
             appearanceSection
                 .id(SettingsSection.appearance)
             Section {
@@ -182,6 +185,21 @@ struct SettingsView: View {
             DiagnosticsView()
         case .howItWorks:
             HowItWorksView()
+        case .subscription:
+            SubscriptionView()
+        }
+    }
+
+    private var subscriptionSection: some View {
+        Section {
+            NavigationLink("settings.subscription") {
+                SubscriptionView()
+            }
+            .accessibilityIdentifier("settings-subscription")
+            Button("settings.subscription.manage") {
+                Task { await subscriptions.manage() }
+            }
+            .accessibilityIdentifier("settings-subscription-manage")
         }
     }
 

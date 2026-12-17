@@ -1,0 +1,154 @@
+{
+  "identifier" : "WAKITO",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0",
+    "_askToBuyEnabled" : false,
+    "_billingGracePeriodEnabled" : false,
+    "_billingIssuesEnabled" : false,
+    "_developerTeamID" : "",
+    "_disableDialogs" : false,
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_renewalBillingIssuesEnabled" : false,
+    "_storefront" : "DEU",
+    "_storeKitErrors" : [
+
+    ],
+    "_timeRate" : 0
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21482017",
+      "localizations" : [
+
+      ],
+      "name" : "Wakito",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "3.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "EARLY_ANNUAL",
+          "introductoryOffer" : {
+            "internalID" : "EARLY_TRIAL",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P7D"
+          },
+          "localizations" : [
+            {
+              "description" : "A year of Wakito for the first 100,000 people, after a 7-day free trial.",
+              "displayName" : "Early yearly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Rok Wakito dla pierwszych 100 000 osób, po 7 dniach za darmo.",
+              "displayName" : "Wczesny plan roczny",
+              "locale" : "pl_PL"
+            }
+          ],
+          "productID" : "com.grandelevas.wakemeup.subscription.annual.early",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Early yearly",
+          "subscriptionGroupID" : "21482017",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "12.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "STANDARD_ANNUAL",
+          "introductoryOffer" : {
+            "internalID" : "STANDARD_TRIAL",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P7D"
+          },
+          "localizations" : [
+            {
+              "description" : "A year of Wakito, after a 7-day free trial.",
+              "displayName" : "Yearly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Rok Wakito, po 7 dniach za darmo.",
+              "displayName" : "Plan roczny",
+              "locale" : "pl_PL"
+            }
+          ],
+          "productID" : "com.grandelevas.wakemeup.subscription.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Yearly",
+          "subscriptionGroupID" : "21482017",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "3.00",
+          "familyShareable" : false,
+          "groupNumber" : 3,
+          "internalID" : "MONTHLY",
+          "introductoryOffer" : {
+            "internalID" : "MONTHLY_TRIAL",
+            "numberOfPeriods" : 1,
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P7D"
+          },
+          "localizations" : [
+            {
+              "description" : "A month of Wakito, after a 7-day free trial.",
+              "displayName" : "Monthly",
+              "locale" : "en_US"
+            },
+            {
+              "description" : "Miesiąc Wakito, po 7 dniach za darmo.",
+              "displayName" : "Plan miesięczny",
+              "locale" : "pl_PL"
+            }
+          ],
+          "productID" : "com.grandelevas.wakemeup.subscription.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Monthly",
+          "subscriptionGroupID" : "21482017",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

@@ -10,6 +10,7 @@ struct WakeMeUpApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @State private var searchRouter = AppSearchRouter()
+    @State private var subscriptions = SubscriptionStore()
     @State private var appearance = AppearanceSettings.load()
 
     var body: some Scene {
@@ -17,6 +18,7 @@ struct WakeMeUpApp: App {
             RootView()
                 .environment(model)
                 .environment(searchRouter)
+                .environment(subscriptions)
                 .onChange(of: model.appearanceRevision) { _, _ in
                     let record = AppearanceRecord.load(from: .standard)
                     appearance.theme = record.theme

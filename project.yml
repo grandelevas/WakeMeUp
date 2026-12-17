@@ -10,6 +10,8 @@ options:
     - Base
   createIntermediateGroups: true
   groupSortPosition: top
+fileGroups:
+  - Config/WakeMeUp.storekit
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -116,6 +118,9 @@ schemes:
         WakeMeUpUITests: [test]
     run:
       config: Debug
+      # Local StoreKit testing only. xcodebuild test does not use this file, and
+      # TestFlight never does, so a build with no App Store products stays unlocked.
+      storeKitConfiguration: Config/WakeMeUp.storekit
     test:
       config: Debug
       targets:
