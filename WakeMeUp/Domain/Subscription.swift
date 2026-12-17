@@ -9,14 +9,16 @@ import Foundation
 /// payment screen.
 ///
 /// Product IDs, one subscription group in App Store Connect:
-/// - `com.grandelevas.wakemeup.subscription.annual.early` — 3 EUR / year, 7-day trial, first 100,000 people
-/// - `com.grandelevas.wakemeup.subscription.annual` — 12 EUR / year, 7-day trial
+/// - `com.grandelevas.wakemeup.subscription.annual.early` — 3 EUR / year, 7-day trial, first 100,000 people. That price stays for the life of the subscription.
+/// - `com.grandelevas.wakemeup.subscription.annual` — 12 EUR / year, 7-day trial. Recommended, and the default selection.
 /// - `com.grandelevas.wakemeup.subscription.monthly` — 3 EUR / month, 7-day trial
 enum SubscriptionCatalog {
     static let earlyAnnualID = "com.grandelevas.wakemeup.subscription.annual.early"
     static let standardAnnualID = "com.grandelevas.wakemeup.subscription.annual"
     static let monthlyID = "com.grandelevas.wakemeup.subscription.monthly"
     static let trialDays = 7
+    /// The early yearly card leaves the shelf once the live community count reaches this many people.
+    static let earlyOfferUserCap = 100_000
 
     static let plans: [SubscriptionPlanSpec] = [
         SubscriptionPlanSpec(
@@ -26,6 +28,7 @@ enum SubscriptionCatalog {
             period: .year(1),
             fallbackTrialDays: trialDays,
             isEarlyOffer: true,
+            isRecommended: false,
             nameKey: "subscription.plan.early"
         ),
         SubscriptionPlanSpec(
@@ -35,6 +38,7 @@ enum SubscriptionCatalog {
             period: .year(1),
             fallbackTrialDays: trialDays,
             isEarlyOffer: false,
+            isRecommended: true,
             nameKey: "subscription.plan.yearly"
         ),
         SubscriptionPlanSpec(
@@ -44,59 +48,98 @@ enum SubscriptionCatalog {
             period: .month(1),
             fallbackTrialDays: trialDays,
             isEarlyOffer: false,
+            isRecommended: false,
             nameKey: "subscription.plan.monthly"
         )
     ]
 
+    /// Product IDs that unlock the app. The early plan stays here after its card
+    /// leaves the shelf, so a subscription that was already bought still counts.
     static var offeredProductIDs: [String] {
         plans.map(\.productID)
     }
 
-    static func previewOffers() -> [SubscriptionPlanOffer] {
-        plans.map { spec in
-            SubscriptionPlanOffer(
-                kind: spec.kind,
-                productID: spec.productID,
+    /// A missing count keeps the early plan. Zero is a loaded count below the cap.
+    static func earlyOfferIsOpen(userCount: Int?) -> Bool {
+        guard let userCount else { return true }
+        return userCount < earlyOfferUserCap
+    }
+
+    static func previewOffers(userCount: Int? = nil) -> [SubscriptionPlanOffer] {
+        shelfPlans(userCount: userCount).map { spec in
+            offer(
+                spec: spec,
                 displayPrice: spec.fallbackPrice,
                 period: spec.period,
                 trialDays: spec.fallbackTrialDays,
-                isEarlyOffer: spec.isEarlyOffer,
-                isPreview: true,
-                nameKey: spec.nameKey
+                isPreview: true
             )
         }
     }
 
     /// `loaded` is what StoreKit returned. An empty list, or only unknown product
-    /// IDs, is the unconfigured preview: all three plans, purchases disabled.
+    /// IDs, is the unconfigured preview: the plans still on the shelf, purchases disabled.
     /// A partial list is shown as-is, so disabling the early plan in App Store
     /// Connect drops that card without an app update.
-    static func presentation(loaded: [LoadedSubscriptionProduct]) -> SubscriptionPresentation {
+    ///
+    /// `userCount` is the live community count (`stats/community.json`). At or above
+    /// `earlyOfferUserCap` the early card is left off even when StoreKit still
+    /// returns it. `nil` means the count has not loaded, and the early card stays.
+    static func presentation(
+        loaded: [LoadedSubscriptionProduct],
+        userCount: Int? = nil
+    ) -> SubscriptionPresentation {
         let byID = Dictionary(loaded.map { ($0.productID, $0) }, uniquingKeysWith: { first, _ in first })
-        let live: [SubscriptionPlanOffer] = plans.compactMap { spec in
+        let live: [SubscriptionPlanOffer] = shelfPlans(userCount: userCount).compactMap { spec in
             guard let product = byID[spec.productID] else { return nil }
-            return SubscriptionPlanOffer(
-                kind: spec.kind,
-                productID: spec.productID,
+            return offer(
+                spec: spec,
                 displayPrice: product.displayPrice,
                 period: product.period,
                 trialDays: product.introductoryTrialDays,
-                isEarlyOffer: spec.isEarlyOffer,
-                isPreview: false,
-                nameKey: spec.nameKey
+                isPreview: false
             )
         }
         if live.isEmpty {
-            return SubscriptionPresentation(catalog: .unconfigured, offers: previewOffers(), isPreview: true)
+            return SubscriptionPresentation(
+                catalog: .unconfigured,
+                offers: previewOffers(userCount: userCount),
+                isPreview: true
+            )
         }
         return SubscriptionPresentation(catalog: .ready, offers: live, isPreview: false)
     }
 
-    /// The early plan is the default while it is on sale. Otherwise the standard year, then the month.
+    /// The standard year is the default while it is offered. Otherwise the early year, then the month.
     static func preferredProductID(in offers: [SubscriptionPlanOffer]) -> String? {
-        if let early = offers.first(where: \.isEarlyOffer) { return early.productID }
         if let yearly = offers.first(where: { $0.kind == .standardAnnual }) { return yearly.productID }
+        if let early = offers.first(where: { $0.kind == .earlyAnnual }) { return early.productID }
         return offers.first?.productID
+    }
+
+    private static func shelfPlans(userCount: Int?) -> [SubscriptionPlanSpec] {
+        let earlyOpen = earlyOfferIsOpen(userCount: userCount)
+        return plans.filter { earlyOpen || !$0.isEarlyOffer }
+    }
+
+    private static func offer(
+        spec: SubscriptionPlanSpec,
+        displayPrice: String,
+        period: SubscriptionBillingPeriod,
+        trialDays: Int?,
+        isPreview: Bool
+    ) -> SubscriptionPlanOffer {
+        SubscriptionPlanOffer(
+            kind: spec.kind,
+            productID: spec.productID,
+            displayPrice: displayPrice,
+            period: period,
+            trialDays: trialDays,
+            isEarlyOffer: spec.isEarlyOffer,
+            isRecommended: spec.isRecommended,
+            isPreview: isPreview,
+            nameKey: spec.nameKey
+        )
     }
 }
 
@@ -113,6 +156,7 @@ struct SubscriptionPlanSpec: Equatable {
     var period: SubscriptionBillingPeriod
     var fallbackTrialDays: Int
     var isEarlyOffer: Bool
+    var isRecommended: Bool
     var nameKey: String
 }
 
@@ -173,6 +217,7 @@ struct SubscriptionPlanOffer: Equatable, Identifiable {
     var period: SubscriptionBillingPeriod
     var trialDays: Int?
     var isEarlyOffer: Bool
+    var isRecommended: Bool
     var isPreview: Bool
     var nameKey: String
 

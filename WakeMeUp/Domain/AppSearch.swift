@@ -264,7 +264,7 @@ enum AppSearchCatalog {
 
         item("settings.home", "settings.title", "settings.title", .settings(.section(.appInfo)), words: ["ustawienia", "settings"]),
         item("settings.history", "settings.history", "settings.title", .settings(.page(.releaseNotes)), keys: ["settings.whatsNew"], words: ["aktualizacje", "release notes", "co nowego"]),
-        item("settings.subscription", "settings.subscription", "settings.title", .settings(.page(.subscription)), keys: ["subscription.title", "subscription.plan.early", "subscription.plan.yearly", "subscription.plan.monthly", "subscription.restore", "subscription.badge.early"], words: ["subskrypcja", "subscription", "trial", "okres probny", "plan"]),
+        item("settings.subscription", "settings.subscription", "settings.title", .settings(.page(.subscription)), keys: ["subscription.title", "subscription.plan.early", "subscription.plan.early.locked", "subscription.plan.yearly", "subscription.plan.monthly", "subscription.restore", "subscription.badge.early", "subscription.badge.recommended"], words: ["subskrypcja", "subscription", "trial", "okres probny", "plan", "polecany", "recommended"]),
         item("settings.subscription.manage", "settings.subscription.manage", "settings.title", .settings(.page(.subscription)), keys: ["subscription.manage"], words: ["zarzadzaj subskrypcja", "manage subscription", "anuluj subskrypcje"]),
         item("settings.diagnostics", "diagnostics.title", "settings.title", .settings(.page(.diagnostics)), keys: ["diagnostics.copy"], words: ["diagnostyka", "diagnostics", "raport", "report"]),
         item("settings.how", "onboarding.how.title", "settings.title", .settings(.page(.howItWorks)), words: ["pomoc", "help", "faq"]),

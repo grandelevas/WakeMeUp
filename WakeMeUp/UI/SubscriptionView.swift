@@ -92,13 +92,11 @@ struct SubscriptionView: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
+                    if offer.isRecommended {
+                        planBadge("subscription.badge.recommended")
+                    }
                     if offer.isEarlyOffer {
-                        Text("subscription.badge.early")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(appAccent)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(appAccent.opacity(0.15), in: Capsule())
+                        planBadge("subscription.badge.early")
                     }
                     if selected {
                         Image(systemName: "checkmark.circle.fill")
@@ -107,9 +105,10 @@ struct SubscriptionView: View {
                     }
                 }
                 if offer.isEarlyOffer {
-                    Text("subscription.badge.recommended")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(appAccent)
+                    Text("subscription.plan.early.locked")
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .accessibilityIdentifier("subscription-early-rate")
                 }
                 if let days = offer.trialDays {
                     Text(String(format: String(localized: "subscription.trial.days"), days))
@@ -124,7 +123,7 @@ struct SubscriptionView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(offer.isEarlyOffer ? appAccent.opacity(0.12) : Color.primary.opacity(0.05))
+                    .fill(offer.isRecommended ? appAccent.opacity(0.12) : Color.primary.opacity(0.05))
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -134,6 +133,15 @@ struct SubscriptionView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("subscription-plan-\(offer.kind.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : AccessibilityTraits())
+    }
+
+    private func planBadge(_ key: LocalizedStringKey) -> some View {
+        Text(key)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(appAccent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(appAccent.opacity(0.15), in: Capsule())
     }
 
     private var actions: some View {

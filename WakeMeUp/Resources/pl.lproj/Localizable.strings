@@ -525,6 +525,7 @@
 "subscription.plan.monthly" = "Plan miesięczny";
 "subscription.badge.early" = "Pierwsze 100 000 osób";
 "subscription.badge.recommended" = "Polecany";
+"subscription.plan.early.locked" = "3 € rocznie, zablokowane na cały czas trwania tej subskrypcji.";
 "subscription.price.year" = "Potem %@ rocznie";
 "subscription.price.month" = "Potem %@ miesięcznie";
 "subscription.price.week" = "Potem %@ tygodniowo";

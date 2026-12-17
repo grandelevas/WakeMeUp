@@ -7,6 +7,26 @@
         "en": {
           "highlights": [],
           "features": [
+            "The yearly plan (12 EUR) is recommended and selected first. The early yearly plan locks in 3 EUR a year for the first 100,000 people, for the life of that subscription. It leaves the list when that many people are counted, or when it is no longer for sale. A subscription you already have keeps working."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Plan roczny (12 EUR) jest polecany i zaznaczony na starcie. Wczesny plan roczny zachowuje 3 EUR rocznie dla pierwszych 100 000 osób, na cały czas trwania tej subskrypcji. Znika z listy, gdy tyle osób jest już policzonych albo gdy nie jest już w sprzedaży. Subskrypcja, którą już masz, działa dalej."
+          ],
+          "fixes": []
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-17",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [
             "Settings has Subscription: a 7-day free trial, then a plan. You can see the early yearly plan (3 EUR, first 100,000 people), the yearly plan (12 EUR), and the monthly plan (3 EUR). App Store prices appear when the plans are available. Until then, the app works as before."
           ],
           "fixes": []

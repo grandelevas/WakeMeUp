@@ -37,33 +37,37 @@ class ReleaseNotesChangelogTest < Minitest::Test
     newest = ReleaseNotesChangelog.newest(document)
     assert_equal document["entries"].first, newest
     assert_equal "2026-12-17", newest["date"]
-    assert_equal "2026-12-15", document["entries"][1]["date"]
+    assert_equal "2026-12-17", document["entries"][1]["date"]
     assert_equal "2026-12-15", document["entries"][2]["date"]
-    assert_equal "2026-12-12", document["entries"][3]["date"]
-    assert_equal "2026-12-11", document["entries"][4]["date"]
-    assert_equal "2026-12-10", document["entries"][5]["date"]
-    assert_equal "2026-12-09", document["entries"][6]["date"]
+    assert_equal "2026-12-15", document["entries"][3]["date"]
+    assert_equal "2026-12-12", document["entries"][4]["date"]
+    assert_equal "2026-12-11", document["entries"][5]["date"]
+    assert_equal "2026-12-10", document["entries"][6]["date"]
+    assert_equal "2026-12-09", document["entries"][7]["date"]
     # Written on 9 December and stamped 13 December. It stays in the file, below the real days.
-    assert_equal "2026-12-13", document["entries"][7]["date"]
+    assert_equal "2026-12-13", document["entries"][8]["date"]
     polish = ReleaseNotesChangelog.for_file(path, "pl")
     assert_includes polish, "Nowe funkcje"
-    assert_includes polish, "Subskrypcja"
+    assert_includes polish, "polecany"
     assert_includes polish, "100 000"
     assert_includes polish, "12 EUR"
+    assert_includes polish, "3 EUR"
     refute_includes polish, "Główne zmiany"
     refute_includes polish, "Poprawki błędów"
-    quiet = document["entries"][1]
+    introduced = document["entries"][1]
+    assert_includes introduced.dig("changes", "pl", "features").join(" "), "Subskrypcja"
+    quiet = document["entries"][2]
     assert_includes quiet.dig("changes", "pl", "fixes").join(" "), "po cichu"
     assert_includes quiet.dig("changes", "pl", "fixes").join(" "), "bez powiadomienia"
-    titles = document["entries"][2]
+    titles = document["entries"][3]
     assert_includes titles.dig("changes", "pl", "fixes").join(" "), "Tytuły kart"
     assert_includes titles.dig("changes", "pl", "fixes").join(" "), "wyszukiwania"
-    defaults = document["entries"][3]
+    defaults = document["entries"][4]
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "domyślny"
     assert_includes defaults.dig("changes", "pl", "fixes").join(" "), "własny"
-    search = document["entries"][4]
+    search = document["entries"][5]
     assert_includes search.dig("changes", "pl", "highlights").join(" "), "wyszukiwanie"
-    ringtone = document["entries"][7]
+    ringtone = document["entries"][8]
     assert_includes ringtone.dig("changes", "pl", "highlights").join(" "), "Twoje dzwonki zostają w telefonie"
   end
 end

@@ -1379,14 +1379,22 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(notes.count, 8)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
         let english = notes.first?.bullets(for: "en").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("Subskrypcja"))
+        XCTAssertTrue(polish.contains("polecany"))
         XCTAssertTrue(polish.contains("100 000"))
         XCTAssertTrue(polish.contains("12 EUR"))
-        XCTAssertTrue(english.contains("Subscription"))
+        XCTAssertTrue(polish.contains("3 EUR"))
+        XCTAssertTrue(english.contains("recommended"))
         XCTAssertTrue(english.contains("100,000"))
         XCTAssertTrue(english.contains("12 EUR"))
+        XCTAssertTrue(english.contains("3 EUR"))
         XCTAssertEqual(notes.first?.sections(for: "en").populated, [.features])
         XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.features])
+        guard let introduced = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("W Ustawieniach jest Subskrypcja") }) else {
+            XCTFail("Missing the subscription introduction entry")
+            return
+        }
+        XCTAssertGreaterThan(notes.firstIndex(of: introduced) ?? -1, 0)
+        XCTAssertTrue(introduced.bullets(for: "en").joined(separator: " ").contains("Subscription"))
         guard let quiet = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("po cichu") }) else {
             XCTFail("Missing the quiet sharing entry")
             return
