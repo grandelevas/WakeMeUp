@@ -7,6 +7,26 @@
         "en": {
           "highlights": [],
           "features": [
+            "The early yearly plan now uses clearer Polish for its price: a fixed price of 3 EUR a year, forever."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "Opis wczesnego planu rocznego jest jaśniejszy: stała cena 3 € rocznie na zawsze."
+          ],
+          "fixes": []
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
+      "date": "2026-12-17",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [
             "The yearly plan (12 EUR) is recommended and selected first. The early yearly plan locks in 3 EUR a year for the first 100,000 people, for the life of that subscription. It leaves the list when that many people are counted, or when it is no longer for sale. A subscription you already have keeps working."
           ],
           "fixes": []
