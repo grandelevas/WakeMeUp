@@ -1379,11 +1379,21 @@ final class ReleaseNotesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(notes.count, 8)
         let polish = notes.first?.bullets(for: "pl").joined(separator: " ") ?? ""
         let english = notes.first?.bullets(for: "en").joined(separator: " ") ?? ""
-        XCTAssertTrue(polish.contains("po cichu"))
-        XCTAssertTrue(polish.contains("bez powiadomienia"))
-        XCTAssertTrue(english.contains("without a notification"))
-        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.fixes])
-        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.fixes])
+        XCTAssertTrue(polish.contains("Subskrypcja"))
+        XCTAssertTrue(polish.contains("100 000"))
+        XCTAssertTrue(polish.contains("12 EUR"))
+        XCTAssertTrue(english.contains("Subscription"))
+        XCTAssertTrue(english.contains("100,000"))
+        XCTAssertTrue(english.contains("12 EUR"))
+        XCTAssertEqual(notes.first?.sections(for: "en").populated, [.features])
+        XCTAssertEqual(notes.first?.sections(for: "pl").populated, [.features])
+        guard let quiet = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("po cichu") }) else {
+            XCTFail("Missing the quiet sharing entry")
+            return
+        }
+        XCTAssertTrue(quiet.bullets(for: "en").joined(separator: " ").contains("without a notification"))
+        XCTAssertTrue(quiet.bullets(for: "pl").joined(separator: " ").contains("bez powiadomienia"))
+        XCTAssertGreaterThan(notes.firstIndex(of: quiet) ?? -1, 0)
         guard let titles = notes.first(where: { $0.bullets(for: "pl").joined(separator: " ").contains("Tytuły kart") }) else {
             XCTFail("Missing the tab title entry")
             return

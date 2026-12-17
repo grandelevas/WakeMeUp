@@ -2,6 +2,26 @@
   "entries": [
     {
       "version": "1.0.0",
+      "date": "2026-12-17",
+      "changes": {
+        "en": {
+          "highlights": [],
+          "features": [
+            "Settings has Subscription: a 7-day free trial, then a plan. You can see the early yearly plan (3 EUR, first 100,000 people), the yearly plan (12 EUR), and the monthly plan (3 EUR). App Store prices appear when the plans are available. Until then, the app works as before."
+          ],
+          "fixes": []
+        },
+        "pl": {
+          "highlights": [],
+          "features": [
+            "W Ustawieniach jest Subskrypcja: 7 dni za darmo, a potem plan. Widać wczesny plan roczny (3 EUR, pierwsze 100 000 osób), plan roczny (12 EUR) i plan miesięczny (3 EUR). Ceny z App Store pojawią się, gdy plany będą dostępne. Do tego czasu aplikacja działa jak dotąd."
+          ],
+          "fixes": []
+        }
+      }
+    },
+    {
+      "version": "1.0.0",
       "date": "2026-12-15",
       "changes": {
         "en": {

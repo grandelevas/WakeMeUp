@@ -39,6 +39,8 @@ jobs:
         run: python3 scripts/generate_sounds.py --check
       - name: Check the TestFlight changelog sections
         run: ruby scripts/release_notes_changelog.test.rb
+      - name: Check the StoreKit subscription configuration
+        run: ruby scripts/storekit_configuration.test.rb
 
   # macos-26 runners are scarce. On 2026-12-01 the simulator job was cancelled
   # after 15 minutes still queued (runner id 0, no steps). That is not this
